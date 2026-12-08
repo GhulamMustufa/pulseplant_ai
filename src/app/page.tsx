@@ -147,7 +147,7 @@ export default function LandingPage() {
             </div>
             <div className="grid gap-4 md:grid-cols-2">
               {[
-                ["Fewer misleading alerts", "PulsePlant considers heat, normal startup changes and power interruptions before flagging a possible equipment problem."],
+                ["Context-aware findings", "PulsePlant checks heat, startup changes and power interruptions before flagging a possible equipment problem."],
                 ["Clear reasons, not just warnings", "See the readings behind each finding and understand why it matters."],
                 ["From alert to repair", "Move from a warning to an inspection, maintenance task and repair check."],
                 ["Honest about missing data", "If a sensor stops reporting, PulsePlant tells you instead of pretending the equipment is healthy."],

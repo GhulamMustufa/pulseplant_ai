@@ -78,6 +78,7 @@ The MVP does not include full building-management controls, a digital twin, mult
 - Maintain a prioritised maintenance queue with priority, reason, risk, operational impact, and suggested inspection action.
 - Recommend an off-peak maintenance window using synthetic building operating context.
 - Support creating a work order, assigning a technician, and changing work-order status.
+- Show an explicit scheduled state after a facility manager schedules an inspection; this action does not represent physical maintenance.
 - Support repair completion and before/after reading comparison.
 - Close a work order only when recovery criteria are met.
 - Recommend continued monitoring after recovery.

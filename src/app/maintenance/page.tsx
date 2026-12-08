@@ -23,6 +23,7 @@ export default function MaintenancePage() {
   const statusLabels: Record<string, string> = {
     open: "Open",
     assigned: "Assigned",
+    scheduled: "Scheduled",
     in_progress: "In progress",
     repair_complete: "Repair complete",
     verified_closed: "Verified closed",
@@ -96,6 +97,7 @@ export default function MaintenancePage() {
                 <div>
                   <CardDescription>Active work order</CardDescription>
                   <CardTitle className="mt-1 text-base">WO-1048 · Coupling and bearing inspection</CardTitle>
+                  <CardDescription className="mt-1">Before/after values are simulated; this demo does not perform physical maintenance.</CardDescription>
                 </div>
                 <Badge variant={status === "Verified closed" ? "success" : "warning"}>{status}</Badge>
               </div>
@@ -111,8 +113,15 @@ export default function MaintenancePage() {
                 <div className="rounded-lg border border-border p-4">
                   <div className="text-xs text-muted-foreground">Work status</div>
                   <div className="mt-2 flex items-center gap-2">
-                    {["Assigned", "In progress", "Repair complete", "Verified closed"].map((step, index) => (
-                      <div key={step} className={`h-2 flex-1 rounded-full ${index <= ["Assigned","In progress","Repair complete","Verified closed"].indexOf(status) ? "bg-emerald-500" : "bg-muted"}`} />
+                    {["Assigned", "Scheduled", "In progress", "Repair complete", "Verified closed"].map((step, index) => (
+                      <div key={step} className={`h-2 flex-1 rounded-full ${index <= ({
+                        Assigned: 0,
+                        Scheduled: 1,
+                        "In progress": 2,
+                        "Repair complete": 3,
+                        "Verified closed": 4,
+                        Reopened: 0,
+                      }[status] ?? -1) ? "bg-emerald-500" : "bg-muted"}`} />
                     ))}
                   </div>
                   <div className="mt-3 flex gap-2">
@@ -122,7 +131,7 @@ export default function MaintenancePage() {
                         <Button size="sm" variant="outline" onClick={rejectWorkOrder}>Not now</Button>
                       </>
                     )}
-                    {status === "Assigned" && role === "maintenance-technician" && (
+                    {(status === "Assigned" || status === "Scheduled") && role === "maintenance-technician" && (
                       <Button size="sm" onClick={startInspection}>Review task</Button>
                     )}
                     {status === "In progress" && role === "maintenance-technician" && (
@@ -134,6 +143,12 @@ export default function MaintenancePage() {
                   </div>
                 </div>
               </div>
+
+              {workOrderStatus === "scheduled" && (
+                <div className="mt-4 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs">
+                  Inspection scheduled for tonight, 22:00–23:30 off-peak. A technician must inspect the pump before any repair.
+                </div>
+              )}
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div className="rounded-lg border border-border p-4">

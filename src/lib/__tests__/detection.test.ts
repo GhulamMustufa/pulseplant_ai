@@ -34,6 +34,14 @@ describe("deterministic pump detection", () => {
     expect(result.healthStatus).toBe("unknown");
   });
 
+  it("never marks the pump healthy when a required reading is null", () => {
+    const readings = generateScenarioReadings("healthy");
+    readings[1] = { ...readings[1], vibrationMmS: null };
+    const result = detectPumpCondition(readings, now);
+    expect(result.code).toBe("DATA_QUALITY");
+    expect(result.healthStatus).toBe("unknown");
+  });
+
   it("detects a power interruption", () => {
     const result = detectPumpCondition(generateScenarioReadings("power-interruption"), now);
     expect(result.code).toBe("POWER_EVENT");

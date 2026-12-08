@@ -40,7 +40,7 @@ export const workOrderSchema = z.object({
   id: z.string(),
   title: z.string(),
   priority: z.enum(["low", "medium", "high"]),
-  status: z.enum(["open", "assigned", "in_progress", "repair_complete", "verified_closed", "rejected", "reopened"]),
+  status: z.enum(["open", "assigned", "scheduled", "in_progress", "repair_complete", "verified_closed", "rejected", "reopened"]),
   assignee: z.string().optional(),
   scheduledWindow: z.string().optional(),
   beforeReadings: telemetryReadingSchema.partial(),

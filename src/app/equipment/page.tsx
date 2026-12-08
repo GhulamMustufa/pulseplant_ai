@@ -115,7 +115,11 @@ export default function EquipmentPage() {
               {[
                 ["Cooling load", `${latest.coolingLoadPercent}%`, "Elevated"],
                 ["Ambient", `${latest.ambientTemperatureC?.toFixed(1) ?? "—"}°C`, finding.code === "HEATWAVE_LOAD" ? "Heatwave context" : "Operating context"],
-                ["Pump state", "Running", "No stop event"],
+                [
+                  "Pump state",
+                  latest.pumpState === "stopped" ? "Stopped" : latest.pumpState === "starting" ? "Starting" : "Running",
+                  latest.pumpState === "stopped" ? "Power or stop event" : latest.pumpState === "starting" ? "Startup in progress" : "Operating",
+                ],
               ].map(([label, value, detail]) => (
                 <div key={label} className="rounded-lg border border-border p-3">
                   <div className="text-xs text-muted-foreground">{label}</div>

@@ -13,16 +13,9 @@ const diagnosticExplanationSchema = z.object({
 export type DiagnosticExplanation = z.infer<typeof diagnosticExplanationSchema>;
 
 export async function executeAgentWorkflow(prompt: string) {
-  if (!process.env.GEMINI_API_KEY) {
-    return {
-      status: "simulated_success" as const,
-      output: `[Demo AI Engine]: Processed the deterministic request for "${prompt.slice(0, 30)}..." without external AI.`,
-      timestamp: new Date().toISOString(),
-    };
-  }
   return {
-    status: "live_success" as const,
-    output: "AI provider configured",
+    status: "simulated_success" as const,
+    output: `[Demo AI Engine]: This workflow is simulated; no provider request was made for "${prompt.slice(0, 30)}...".`,
     timestamp: new Date().toISOString(),
   };
 }

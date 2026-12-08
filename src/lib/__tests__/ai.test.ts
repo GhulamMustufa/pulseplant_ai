@@ -4,10 +4,10 @@ import { detectPumpCondition } from "../detection";
 import { generateScenarioReadings } from "../scenarios";
 
 describe("AI Engine Unit Tests", () => {
-  it("should return simulated success with sub-second timestamp when offline", async () => {
+  it("reports the unimplemented agent workflow as simulated", async () => {
     const result = await executeAgentWorkflow("Analyze market telemetry");
-    expect(result.status).toBeDefined();
-    expect(result.output).toContain("Process");
+    expect(result.status).toBe("simulated_success");
+    expect(result.output).toContain("no provider request was made");
     expect(result.timestamp).toBeDefined();
   });
 

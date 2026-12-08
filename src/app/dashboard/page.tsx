@@ -18,6 +18,15 @@ import { getEquipmentStatus } from "@/lib/plain-language";
 export default function DashboardPage() {
   const { latest, finding, activeAlertCodes, connectivity, readings } = useAppState();
   const equipmentStatus = getEquipmentStatus(finding);
+  const hasSensorDataIssue = finding.code === "DATA_QUALITY" || finding.code === "INVALID_SENSOR_VALUES";
+  const sensorConnection =
+    latest.linkMode === "disconnected" || connectivity === "disconnected"
+      ? "Disconnected"
+      : hasSensorDataIssue
+        ? "Sensor data issue"
+        : connectivity === "paused"
+          ? "Paused"
+          : "Connected";
 
   return (
     <AppShell>
@@ -28,7 +37,7 @@ export default function DashboardPage() {
             <h1 className="mt-1 text-2xl font-bold tracking-tight">Building Overview</h1>
           </div>
           <div className="text-xs text-muted-foreground">
-            {PULSEPLANT_ASSET.name} · {PULSEPLANT_ASSET.location} · Last packet {latest.timestamp.slice(11, 19)}
+            {PULSEPLANT_ASSET.name} · {PULSEPLANT_ASSET.location} · Scenario reading {latest.timestamp.slice(11, 19)}
           </div>
         </div>
 
@@ -57,8 +66,8 @@ export default function DashboardPage() {
               </div>
               <div className="mt-2 flex items-center justify-between text-xs">
                 <span className="text-muted-foreground">Sensor connection</span>
-                <span className={`flex items-center gap-1.5 font-medium ${connectivity === "disconnected" ? "text-rose-500" : "text-emerald-500"}`}>
-                  <Radio className="h-3 w-3" /> {connectivity === "disconnected" ? "Disconnected" : connectivity === "paused" ? "Paused" : "Connected"}
+                <span className={`flex items-center gap-1.5 font-medium ${sensorConnection === "Disconnected" || sensorConnection === "Sensor data issue" ? "text-rose-500" : sensorConnection === "Paused" ? "text-muted-foreground" : "text-emerald-500"}`}>
+                  <Radio className="h-3 w-3" /> {sensorConnection}
                 </span>
               </div>
             </CardContent>

@@ -57,6 +57,7 @@ test("edge scenarios remain unknown and require human handling", async ({ page }
 
   await page.getByRole("button", { name: /internet connection lost/i }).click();
   await expect(page.getByText("Telemetry connection disconnected")).toBeVisible();
+  await expect(page.getByText("disconnected (simulated)")).toBeVisible();
 
   await page.getByRole("button", { name: /not enough reading history/i }).click();
   await expect(page.getByText("Insufficient history for prediction")).toBeVisible();
@@ -67,6 +68,22 @@ test("facility manager can reject a maintenance recommendation", async ({ page }
   await page.getByRole("combobox", { name: /maintenance role/i }).selectOption("facility-manager");
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(page.getByText(/No work order remains active/i)).toBeVisible();
+});
+
+test("facility manager sees inspection scheduling reflected in work-order status", async ({ page }) => {
+  await page.goto("/maintenance");
+  await page.getByRole("combobox", { name: /maintenance role/i }).selectOption("facility-manager");
+  await page.getByRole("button", { name: /schedule inspection/i }).click();
+  await expect(page.getByText("Scheduled", { exact: true })).toBeVisible();
+  await expect(page.getByText(/Inspection scheduled for tonight/i)).toBeVisible();
+});
+
+test("power interruption state is shared by the demo and Pump Details", async ({ page }) => {
+  await page.goto("/scenario-lab");
+  await page.getByRole("button", { name: /power interruption/i }).click();
+  await expect(page.getByText(/Each packet repeats the selected scenario's fixed sample values/i)).toBeVisible();
+  await page.getByRole("link", { name: /Pump Details/i }).click();
+  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
 });
 
 test("capture final responsive product views", async ({ page }) => {

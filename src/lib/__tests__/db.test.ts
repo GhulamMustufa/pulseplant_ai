@@ -8,6 +8,9 @@ describe("Database Client Unit Tests", () => {
     expect(client).toBeNull();
 
     const queryResult = await runQuery("SELECT * FROM users");
+    if (Array.isArray(queryResult)) {
+      throw new Error("Expected the simulated database fallback.");
+    }
     expect(queryResult.simulated).toBe(true);
     expect(queryResult.rows).toEqual([]);
   });

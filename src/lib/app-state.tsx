@@ -10,6 +10,7 @@ export type DemoRole = "facility-manager" | "maintenance-technician";
 export type WorkOrderStatus =
   | "open"
   | "assigned"
+  | "scheduled"
   | "in_progress"
   | "repair_complete"
   | "verified_closed"
@@ -72,7 +73,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const approveWorkOrder = () => setWorkOrderStatus("assigned");
+  const approveWorkOrder = () => setWorkOrderStatus("scheduled");
   const rejectWorkOrder = () => setWorkOrderStatus("rejected");
   const startInspection = () => setWorkOrderStatus("in_progress");
   const completeRepair = () => setWorkOrderStatus("repair_complete");

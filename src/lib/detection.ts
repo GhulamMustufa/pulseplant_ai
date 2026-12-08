@@ -26,6 +26,9 @@ export function detectPumpCondition(
     [latest.temperatureC, latest.vibrationMmS, latest.powerKw].some(
       (value) => value !== null && (!Number.isFinite(value) || value < 0),
     );
+  const missingSensorValues = readings.some((reading) =>
+    [reading.temperatureC, reading.vibrationMmS, reading.powerKw].some((value) => value === null),
+  );
   const disconnected =
     latest.linkMode === "disconnected" ||
     Object.values(latest.sensorQuality).some((state) => state === "missing" || state === "stale");
@@ -84,6 +87,22 @@ export function detectPumpCondition(
       healthScore: 0,
       uncertainty: "high",
       recommendedAction: "Check the affected sensor connection and data stream.",
+      humanReviewRequired: true,
+    };
+  }
+
+  if (missingSensorValues) {
+    return {
+      code: "DATA_QUALITY",
+      severity: "warning",
+      title: "Required sensor readings are missing",
+      evidence: ["Temperature, vibration, or power data is missing from the reading history."],
+      likelyCause: "Sensor connection or data collection fault",
+      alternatives: ["Temporary telemetry interruption"],
+      healthStatus: "unknown",
+      healthScore: 0,
+      uncertainty: "high",
+      recommendedAction: "Inspect the affected sensor and restore complete readings before assessing pump health.",
       humanReviewRequired: true,
     };
   }

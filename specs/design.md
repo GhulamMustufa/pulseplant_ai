@@ -133,7 +133,7 @@ interface WorkOrder {
   id: string;
   title: string;
   priority: "low" | "medium" | "high";
-  status: "open" | "assigned" | "in_progress" | "repair_complete" | "verified_closed";
+  status: "open" | "assigned" | "scheduled" | "in_progress" | "repair_complete" | "verified_closed" | "rejected" | "reopened";
   assignee?: string;
   scheduledWindow?: string;
   beforeReadings: Partial<TelemetryReading>;

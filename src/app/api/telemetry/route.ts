@@ -23,19 +23,20 @@ export async function GET(request: NextRequest) {
 
   const encoder = new TextEncoder();
   let interval: ReturnType<typeof setInterval> | undefined;
-  let packetNumber = 184;
+  let packetNumber = 0;
 
   const stream = new ReadableStream({
     start(controller) {
       const sendPacket = () => {
         packetNumber += 1;
         const readings = generateScenarioReadings(activeScenario);
+        const reading = readings[readings.length - 1];
         const data = JSON.stringify({
           packetNumber,
           timestamp: new Date().toISOString(),
           source: "simulated",
-          linkMode: "simulated-5g",
-          reading: readings[readings.length - 1],
+          linkMode: reading.linkMode,
+          reading,
         });
         controller.enqueue(encoder.encode(`data: ${data}\n\n`));
       };

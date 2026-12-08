@@ -7,8 +7,7 @@ import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
-import { generateScenarioReadings, ScenarioId } from "@/lib/scenarios";
-import { TelemetryReading } from "@/lib/domain";
+import { ScenarioId } from "@/lib/scenarios";
 import { useAppState } from "@/lib/app-state";
 import { scenarioLabels } from "@/lib/plain-language";
 
@@ -31,24 +30,30 @@ export default function ScenarioLabPage() {
     role,
     setScenario,
     setRole,
-    connectivity,
     setConnectivity,
     reset: resetSharedState,
     finding,
     recurrence,
+    latest,
   } = useAppState();
   const [running, setRunning] = useState(true);
-  const [packetCount, setPacketCount] = useState(184);
+  const [packetCount, setPacketCount] = useState(0);
+  const [lastPacketAt, setLastPacketAt] = useState<string | null>(null);
   const [events, setEvents] = useState<string[]>([
-    "14:32:18 · Healthy telemetry packet received",
-    "14:32:13 · Sensor quality checks passed",
+    "14:32:18 · Scenario sample selected",
+    "14:32:13 · Sample values are simulated",
   ]);
-  const [latestReading, setLatestReading] = useState<TelemetryReading | null>(null);
-  const [telemetryStatus, setTelemetryStatus] = useState<"connected" | "paused" | "fallback">("connected");
+  const [telemetryStatus, setTelemetryStatus] = useState<"connected" | "paused" | "disconnected">("connected");
   const [aiStatus, setAiStatus] = useState<"checking" | "live" | "unavailable">("checking");
   const [aiSummary, setAiSummary] = useState("Waiting for a validated diagnostic response.");
 
   useEffect(() => {
+    if (scenario === "internet-disconnection") {
+      setTelemetryStatus("disconnected");
+      setConnectivity("disconnected");
+      return;
+    }
+
     if (!running) {
       setTelemetryStatus("paused");
       setConnectivity("paused");
@@ -61,13 +66,13 @@ export default function ScenarioLabPage() {
     source.onmessage = (event) => {
       const packet = JSON.parse(event.data) as {
         packetNumber: number;
-        reading: TelemetryReading;
+        timestamp: string;
       };
       setPacketCount(packet.packetNumber);
-      setLatestReading(packet.reading);
+      setLastPacketAt(new Date(packet.timestamp).toLocaleTimeString("en-GB"));
     };
     source.onerror = () => {
-      setTelemetryStatus("fallback");
+      setTelemetryStatus("disconnected");
       setConnectivity("disconnected");
     };
 
@@ -104,14 +109,10 @@ export default function ScenarioLabPage() {
     return () => controller.abort();
   }, [scenario]);
 
-  useEffect(() => {
-    if (!running) return;
-    const timer = window.setInterval(() => setPacketCount((count) => count + 1), 2000);
-    return () => window.clearInterval(timer);
-  }, [running]);
-
   const triggerScenario = (nextScenario: ScenarioId) => {
     setScenario(nextScenario);
+    setPacketCount(0);
+    setLastPacketAt(null);
     const label = scenarios.find((item) => item.id === nextScenario)?.label ?? nextScenario;
     setEvents((current) => [
       `${new Date().toLocaleTimeString("en-GB")} · ${label} scenario triggered`,
@@ -121,11 +122,12 @@ export default function ScenarioLabPage() {
 
   const reset = () => {
     resetSharedState();
-    setPacketCount(184);
-    setEvents(["14:32:18 · Simulation reset to healthy operation"]);
+    setPacketCount(0);
+    setLastPacketAt(null);
+    setEvents(["Simulation reset to healthy operation"]);
   };
 
-  const latest = latestReading ?? generateScenarioReadings(scenario).at(-1);
+  const feedStatus = telemetryStatus === "disconnected" ? "Disconnected" : telemetryStatus === "paused" ? "Paused" : "Repeating sample";
 
   return (
     <AppShell>
@@ -184,11 +186,11 @@ export default function ScenarioLabPage() {
               <CardHeader>
                 <div className="flex items-start justify-between">
                   <div>
-                    <CardDescription>Live equipment readings · Simulated for this demo</CardDescription>
+                    <CardDescription>Scenario readings · Simulated for this demo</CardDescription>
                     <CardTitle className="mt-1 text-base">CHW-P-02 sensor gateway</CardTitle>
                   </div>
-                  <Badge variant={running && telemetryStatus !== "fallback" ? "success" : "secondary"}>
-                    <Radio className="mr-1 h-3 w-3" /> {telemetryStatus === "fallback" ? "Fallback" : running ? "Streaming" : "Paused"}
+                  <Badge variant={telemetryStatus === "disconnected" ? "warning" : "secondary"}>
+                    <Radio className="mr-1 h-3 w-3" /> {feedStatus}
                   </Badge>
                 </div>
               </CardHeader>
@@ -198,7 +200,7 @@ export default function ScenarioLabPage() {
                     ["Temperature", `${latest?.temperatureC?.toFixed(1) ?? "—"}°C`],
                     ["Vibration", `${latest?.vibrationMmS?.toFixed(1) ?? "—"} mm/s`],
                     ["Power", `${latest?.powerKw?.toFixed(1) ?? "—"} kW`],
-                    ["Packets", String(packetCount)],
+                    ["Sample packets", String(packetCount)],
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-lg border border-border p-3">
                       <div className="text-[10px] text-muted-foreground">{label}</div>
@@ -209,10 +211,13 @@ export default function ScenarioLabPage() {
                 <div className="mt-3 flex flex-wrap gap-2 text-[10px] text-muted-foreground">
                   <span>Data source: simulated</span>
                   <span>·</span>
-                  <span>Link: simulated 5G</span>
+                  <span>Link: {scenario === "internet-disconnection" ? "disconnected (simulated)" : "simulated 5G"}</span>
                   <span>·</span>
-                  <span>Last packet: 14:32:18</span>
+                  <span>Last sample packet: {lastPacketAt ?? "—"}</span>
                 </div>
+                <p className="mt-2 text-[10px] text-muted-foreground">
+                  Each packet repeats the selected scenario&apos;s fixed sample values; this is not live physical sensor data or a real 5G connection.
+                </p>
               </CardContent>
             </Card>
 
