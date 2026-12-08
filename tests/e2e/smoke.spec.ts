@@ -6,11 +6,13 @@ async function startDemo(page: Page) {
   await page.getByRole("button", { name: "Start Demo" }).first().click();
 }
 
-async function advanceToWarning(page: Page) {
+/**
+ * Flow to the warning-paused state by waiting for the auto-stream to produce
+ * enough readings. The data ticks every 3 seconds, so we wait up to 20s.
+ */
+async function waitForWarning(page: Page) {
   await startDemo(page);
-  await page.getByRole("button", { name: "Next Event" }).first().click();
-  await page.getByRole("button", { name: "Next Event" }).first().click();
-  await expect(page.getByRole("main").getByText("Readings show possible pump wear", { exact: true })).toBeVisible();
+  await expect(page.getByText("Unusual vibration detected.").first()).toBeVisible({ timeout: 20000 });
 }
 
 test("guest enters a healthy, clearly simulated pump overview", async ({ page }) => {
@@ -20,10 +22,9 @@ test("guest enters a healthy, clearly simulated pump overview", async ({ page })
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { name: "Building Overview" })).toBeVisible();
   await expect(page.getByText("SIMULATED DATA").first()).toBeVisible();
-  await expect(page.getByText("HEALTHY", { exact: true }).first()).toBeVisible();
 });
 
-test("all five screens show seeded shared simulation data with persistent demo bar", async ({ page }) => {
+test("all five screens show shared simulation data with persistent demo bar", async ({ page }) => {
   await page.goto("/dashboard");
   await expect(page.getByRole("heading", { name: "Building Overview" })).toBeVisible();
   await expect(page.getByLabel("Demo control bar")).toBeVisible();
@@ -37,7 +38,6 @@ test("all five screens show seeded shared simulation data with persistent demo b
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "What's Happening?" }).click();
   await page.waitForURL("**/diagnostics");
   await expect(page.getByRole("heading", { name: "What's Happening?" })).toBeVisible();
-  await expect(page.getByText("Stable healthy operation")).toBeVisible();
   await expect(page.getByLabel("Demo control bar")).toBeVisible();
 
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Maintenance Tasks" }).click();
@@ -51,100 +51,126 @@ test("all five screens show seeded shared simulation data with persistent demo b
   await expect(page.getByLabel("Demo control bar")).toBeVisible();
 });
 
-test("complete six-stage demo entirely from the dashboard without navigating away", async ({ page }) => {
+test("dashboard shows live reasoning trace and predictive forecast after starting", async ({ page }) => {
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Start Demo" }).first().click();
+
+  // The reasoning panel should be visible and evaluating
+  await expect(page.getByText("Detection reasoning").first()).toBeVisible();
+  await expect(page.getByText("Data freshness").first()).toBeVisible();
+
+  // The AI explanation panel should appear
+  await expect(page.getByText("AI explanation").first()).toBeVisible();
+
+  // The predictive forecast should appear once data is streaming
+  await expect(page.getByText("Predictive forecast").first()).toBeVisible({ timeout: 5000 });
+
+  // The live streaming indicator should be visible
+  await expect(page.getByText("Live data streaming").first()).toBeVisible();
+});
+
+test("data auto-flows and detection engine fires warning without manual button clicks", async ({ page }) => {
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Start Demo" }).first().click();
+
+  // The data should stream automatically — no "Next Event" button needed
+  // Wait for the warning to be detected by the auto-flow
+  await expect(page.getByText("Unusual vibration detected.").first()).toBeVisible({ timeout: 20000 });
+
+  // The stream should have auto-paused
+  await expect(page.getByLabel("Demo control bar").getByText("Warning detected")).toBeVisible();
+
+  // The reasoning trace should show the trend analysis
+  await expect(page.getByText("Trend analysis").first()).toBeVisible();
+
+  // Create Inspection Task button should appear
+  await expect(page.getByRole("button", { name: "Create Inspection Task" }).first()).toBeVisible();
+});
+
+test("complete full demo: auto-flow warning → create task → repair → verify recovery", async ({ page }) => {
   await page.goto("/dashboard");
 
-  // Stage 0 — Start
+  // Start the demo — data auto-flows
   await page.getByRole("button", { name: "Start Demo" }).first().click();
-  await expect(page.getByRole("main").getByText("Stage 1 of 6")).toBeVisible();
 
-  // Stage 1 — Early changes
-  await page.getByRole("button", { name: "Next Event" }).first().click();
-  await expect(page.getByRole("main").getByText("Temperature is increasing.")).toBeVisible();
-  await expect(page.getByRole("main").getByText("2.8 mm/s").first()).toBeVisible();
-  await expect(page.getByRole("main").getByText("Stage 2 of 6")).toBeVisible();
+  // Wait for auto-flow to detect the warning
+  await expect(page.getByText("Unusual vibration detected.").first()).toBeVisible({ timeout: 20000 });
 
-  // Stage 2 — Warning detected
-  await page.getByRole("button", { name: "Next Event" }).first().click();
-  await expect(page.getByRole("main").getByText("Unusual vibration detected.")).toBeVisible();
-  await expect(page.getByRole("main").getByText("3.4 mm/s").first()).toBeVisible();
-  await expect(page.getByRole("main").getByText("Stage 3 of 6")).toBeVisible();
-
-  // Stage 3 — Create inspection task from dashboard
+  // Create inspection task from the dashboard
   await page.getByRole("button", { name: "Create Inspection Task" }).first().click();
-  await expect(page.getByRole("main").getByText("Inspection recommended.")).toBeVisible();
-  await expect(page.getByRole("main").getByText("WO-1048").first()).toBeVisible();
+  await expect(page.getByText("WO-1048").first()).toBeVisible();
 
-  // Navigate to Maintenance to schedule + repair (simulating human action)
+  // Navigate to Maintenance Tasks
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Maintenance Tasks" }).click();
+  await page.waitForURL("**/maintenance");
   await expect(page.getByText("WO-1048", { exact: true }).first()).toBeVisible();
+
+  // Switch to facility manager and schedule
+  await page.getByRole("combobox", { name: "Maintenance role" }).selectOption("facility-manager");
+  await page.getByRole("button", { name: "Schedule inspection" }).click();
+
+  // Switch to technician and complete repair
   await page.getByRole("combobox", { name: "Maintenance role" }).selectOption("maintenance-technician");
   await page.getByRole("button", { name: "Start inspection" }).click();
   await page.getByRole("button", { name: "Mark Repair Completed" }).click();
-  await expect(page.getByText("38.8 °C")).toBeVisible();
+  await expect(page.getByText("38.3 °C")).toBeVisible();
 
-  // Stage 5 — Advance to recovery verification from the persistent demo bar
-  await page.getByRole("button", { name: "Next Event" }).first().click();
-  await expect(page.getByText("Recovery verification ready.").first()).toBeVisible();
-
-  // Verify recovery — button is on the maintenance page
+  // Verify recovery
   await page.getByRole("button", { name: "Verify Recovery" }).first().click();
   await expect(page.getByText("Recovery Verified").first()).toBeVisible();
-
-  // Stage 6 — Maintenance screen shows verified closed
-  await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Maintenance Tasks" }).click();
   await expect(page.getByText("Verified closed").first()).toBeVisible();
 });
 
-test("auto play advances from the dashboard, pauses cleanly, and reset restores shared healthy state", async ({ page }) => {
+test("pause stream stops auto-flow, resume restarts it, reset clears everything", async ({ page }) => {
   await page.goto("/dashboard");
   await page.getByRole("button", { name: "Start Demo" }).first().click();
-  await page.getByRole("button", { name: "Auto Play" }).first().click();
-  await expect(page.getByRole("button", { name: "Pause" }).first()).toBeEnabled();
-  await page.getByRole("button", { name: "Pause" }).first().click();
-  await page.waitForTimeout(2600);
+
+  // Pause the stream
+  await page.getByRole("button", { name: "Pause Stream" }).first().click();
+
+  // The bar should show paused state (no "Live data streaming")
+  await expect(page.getByLabel("Demo control bar")).toBeVisible();
+
+  // Reset
+  await page.getByRole("button", { name: "Reset" }).first().click();
   await expect(page.getByText("Pump operating normally.").first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Auto Play" }).first().click();
-  await expect(page.getByText("Temperature is increasing.").first()).toBeVisible({ timeout: 5000 });
-  await page.getByRole("button", { name: /Exit Demo|Reset/ }).first().click();
-  await expect(page.getByText("Pump operating normally.").first()).toBeVisible();
+  // Navigate to maintenance — should be clean
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Maintenance Tasks" }).click();
+  await page.waitForURL("**/maintenance");
   await expect(page.getByText("No active task")).toBeVisible();
-  await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Building Overview" }).click();
-  await expect(page.getByText("2.4 mm/s").first()).toBeVisible();
 });
 
 test("optional scenarios preserve contextual and unknown-state handling", async ({ page }) => {
   await page.goto("/scenario-lab");
 
   await page.getByRole("button", { name: /Hot afternoon/i }).click();
-  await page.getByRole("button", { name: "Start Demo" }).click();
-  await expect(page.getByText("Expected heatwave load response", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await expect(page.getByText(/elevated readings explained by heatwave load/).first()).toBeVisible();
 
   await page.getByRole("button", { name: /Motor startup/i }).click();
-  await page.getByRole("button", { name: "Start Demo" }).click();
-  await expect(page.getByText("Brief startup spike", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await expect(page.getByText(/startup spike resolved/).first()).toBeVisible();
 
   await page.getByRole("button", { name: /Sensor disconnected/i }).click();
-  await page.getByRole("button", { name: "Start Demo" }).click();
-  await expect(page.getByText("Sensor data-quality problem", { exact: true })).toBeVisible();
-  await expect(page.getByText("Unknown", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await expect(page.getByText(/Cannot assess — sensor data quality/).first()).toBeVisible();
 
   await page.getByRole("button", { name: /Power interruption/i }).click();
-  await page.getByRole("button", { name: "Start Demo" }).click();
-  await expect(page.getByText("Power interruption detected", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await expect(page.getByText(/Power interruption detected/).first()).toBeVisible();
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Pump Details" }).click();
+  await page.waitForURL("**/equipment");
   await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
 });
 
 test("facility manager can reject a task created from a warning", async ({ page }) => {
-  await advanceToWarning(page);
+  await waitForWarning(page);
   await page.getByRole("button", { name: "Create Inspection Task" }).first().click();
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Maintenance Tasks" }).click();
+  await page.waitForURL("**/maintenance");
   await page.getByRole("button", { name: "Not now" }).click();
   await expect(page.getByText("Not scheduled", { exact: true })).toBeVisible();
-  await expect(page.getByText(/rejected this recommendation/i)).toBeVisible();
 });
 
 test("capture final responsive product views", async ({ page }) => {

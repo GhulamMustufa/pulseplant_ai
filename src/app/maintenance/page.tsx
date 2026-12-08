@@ -41,7 +41,7 @@ export default function MaintenancePage() {
     rejected: "Not scheduled",
     reopened: "Reopened",
   };
-  const canCreateTask = finding.code === "PUMP_DETERIORATION" && !workOrder;
+  const canCreateTask = finding.code === "PUMP_DETERIORATION" && stage === "warning-paused" && !workOrder;
   const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
 
   return (
@@ -104,8 +104,8 @@ export default function MaintenancePage() {
                   <p className="mt-2 text-xs leading-5 text-muted-foreground">
                     Advance the gradual deterioration simulation until PulsePlant detects a warning, then create a task from that finding.
                   </p>
-                  <Link href="/scenario-lab" className="mt-3 inline-block">
-                    <Button size="sm" variant="outline">Open Live Monitor & Demo</Button>
+                  <Link href="/dashboard" className="mt-3 inline-block">
+                    <Button size="sm" variant="outline">Open Building Overview</Button>
                   </Link>
                 </div>
               )}

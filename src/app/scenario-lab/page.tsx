@@ -1,15 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
-import { Radio, Wrench } from "lucide-react";
+import { Brain, Radio, Sparkles, TrendingUp, Wrench } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useAppState } from "@/lib/app-state";
 import { scenarioLabels } from "@/lib/plain-language";
-import { DemoScenario, SimulationStage, getStageGuidance, simulationStageLabel } from "@/lib/simulation";
+import { DemoScenario, getStageGuidance, simulationStageLabel } from "@/lib/simulation";
+import { buildReasoningTrace, buildTrendForecast, getTopForecast } from "@/lib/reasoning";
 
 const scenarios: DemoScenario[] = [
   "deterioration",
@@ -22,77 +22,51 @@ const scenarios: DemoScenario[] = [
   "insufficient-history",
 ];
 
-const stageDescriptions: Record<SimulationStage, string> = {
-  healthy: "Baseline example readings. No mechanical warning is active.",
-  "early-changes": "Illustrative temperature and vibration readings have begun to rise; no serious warning yet.",
-  "warning-detected": "Deterministic rules found sustained changes in the illustrative readings.",
-  "maintenance-action": "Review the finding and create an inspection task. No work is approved automatically.",
-  repair: "A technician recorded a simulated repair; readings are moving toward baseline.",
-  "recovery-verification": "Compare the latest example readings with the configured recovery criteria.",
-  "scenario-result": "This optional scenario result is calculated from its repeatable example readings.",
-};
-
 export default function ScenarioLabPage() {
   const {
     selectedScenario,
     activeScenario,
     started,
+    streaming,
     stage,
     role,
-    selectScenario,
-    setRole,
     latest,
     finding,
     events,
     sampleCount,
+    readings,
+    deteriorationCycle,
     workOrder,
+    aiNarrative,
+    recoveryStatus,
+    selectScenario,
+    setRole,
+    startScenario,
     createInspectionTask,
     verifyRecovery,
-    recoveryStatus,
   } = useAppState();
-  const [aiStatus, setAiStatus] = useState<"checking" | "live" | "unavailable">("checking");
-  const [aiSummary, setAiSummary] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const fallback = `${finding.title}. ${finding.evidence.join(" ")}`;
-
-    async function requestExplanation() {
-      try {
-        const response = await fetch("/api/diagnose", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(finding),
-          signal: controller.signal,
-        });
-        const result = await response.json();
-        if (result.status === "live" && result.explanation?.summary) {
-          setAiStatus("live");
-          setAiSummary(result.explanation.summary);
-        } else {
-          setAiStatus("unavailable");
-          setAiSummary(fallback);
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setAiStatus("unavailable");
-          setAiSummary(fallback);
-        }
-      }
-    }
-
-    void requestExplanation();
-    return () => controller.abort();
-  }, [finding]);
 
   const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
-  const canCreateTask =
-    ["warning-detected", "maintenance-action"].includes(stage) &&
-    finding.code === "PUMP_DETERIORATION" &&
-    !workOrder;
+  const reasoningTrace = buildReasoningTrace(readings, finding);
+  const forecasts = buildTrendForecast(readings);
+  const topForecast = getTopForecast(forecasts);
+  const canCreateTask = stage === "warning-paused" && finding.code === "PUMP_DETERIORATION" && !workOrder;
   const isRecoveryReady = stage === "recovery-verification" && workOrder?.status === "repair_complete";
-  const connectionStatus =
-    latest.linkMode === "disconnected" ? "Disconnected" : started ? "Simulation active" : "Simulation ready";
+  const connectionStatus = latest.linkMode === "disconnected" ? "Disconnected" : started ? (streaming ? "Streaming" : "Paused") : "Ready";
+
+  const stepStatusColor: Record<string, string> = {
+    pass: "text-emerald-500",
+    info: "text-sky-500",
+    warn: "text-amber-500",
+    reject: "text-rose-500",
+  };
+
+  const stepDotColor: Record<string, string> = {
+    pass: "bg-emerald-500",
+    info: "bg-sky-500",
+    warn: "bg-amber-500",
+    reject: "bg-rose-500",
+  };
 
   return (
     <AppShell>
@@ -104,6 +78,7 @@ export default function ScenarioLabPage() {
             <div className="mt-2 flex flex-wrap gap-2">
               <Badge variant="warning">SIMULATED DATA · Illustrative example values</Badge>
               <Badge variant="secondary">{simulationStageLabel(stage)}</Badge>
+              {streaming && <Badge variant="success"><span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Streaming</Badge>}
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -129,7 +104,7 @@ export default function ScenarioLabPage() {
           </div>
         </div>
 
-        {/* Stage guidance banner */}
+        {/* Guidance banner */}
         <div className="mb-4 rounded-xl border border-border bg-card/60 p-4">
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
             <div>
@@ -137,27 +112,34 @@ export default function ScenarioLabPage() {
               <div className="mt-1 font-semibold">
                 {scenarioLabels[started ? activeScenario as DemoScenario : selectedScenario]}
               </div>
-              <div className="mt-1 text-xs text-muted-foreground">{stageDescriptions[stage]}</div>
-              <div className="mt-2 text-xs font-medium text-foreground">
+              <div className="mt-1 text-xs text-muted-foreground">
                 {guidance.shortMessage} — {guidance.nextAction}
               </div>
+              <div className="mt-1 text-xs font-medium text-foreground">{guidance.explanation}</div>
             </div>
             <div className="flex items-center gap-2 text-xs">
-              <span className="text-muted-foreground">Stage</span>
+              <span className="text-muted-foreground">Phase</span>
               <span className="font-semibold">
-                {guidance.stageIndex >= 0 ? `${guidance.stageIndex + 1} / ${guidance.totalStages}` : "Scenario check"}
+                {guidance.stageIndex >= 0 ? `${guidance.stageIndex + 1} / ${guidance.totalStages}` : "Ready"}
               </span>
               <span className="text-muted-foreground">·</span>
-              <span>{sampleCount} sample points</span>
+              <span>{sampleCount} readings</span>
+              {streaming && <span className="text-sky-500">· cycle {deteriorationCycle}</span>}
             </div>
           </div>
+          {!started && (
+            <div className="mt-3">
+              <Button size="sm" onClick={startScenario}>Start Demo</Button>
+            </div>
+          )}
         </div>
 
-        <div className="grid gap-4 lg:grid-cols-[0.75fr_1.25fr]">
+        <div className="grid gap-4 lg:grid-cols-[0.7fr_1.3fr]">
+          {/* Scenario selector */}
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">Repeatable scenarios</CardTitle>
-              <CardDescription>Select a scenario, then use the demo controls above to start it.</CardDescription>
+              <CardTitle className="text-base">Scenarios</CardTitle>
+              <CardDescription>Select a scenario, then use Start Demo above or on the dashboard.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {scenarios.map((scenario) => (
@@ -176,6 +158,7 @@ export default function ScenarioLabPage() {
           </Card>
 
           <div className="space-y-4">
+            {/* Live readings */}
             <Card>
               <CardHeader>
                 <div className="flex items-start justify-between">
@@ -183,7 +166,7 @@ export default function ScenarioLabPage() {
                     <CardDescription>Shared simulated readings</CardDescription>
                     <CardTitle className="mt-1 text-base">CHW-P-02 · Chiller pump</CardTitle>
                   </div>
-                  <Badge variant={latest.linkMode === "disconnected" ? "warning" : "secondary"}>
+                  <Badge variant={latest.linkMode === "disconnected" ? "warning" : streaming ? "success" : "secondary"}>
                     <Radio className="mr-1 h-3 w-3" /> {connectionStatus}
                   </Badge>
                 </div>
@@ -198,99 +181,160 @@ export default function ScenarioLabPage() {
                   ].map(([label, value]) => (
                     <div key={label} className="rounded-lg border border-border p-3">
                       <div className="text-[10px] text-muted-foreground">{label}</div>
-                      <div className="mt-1 font-semibold capitalize">{value}</div>
+                      <div className="mt-1 font-semibold capitalize tabular-nums">{value}</div>
                     </div>
                   ))}
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2 text-[10px] text-muted-foreground">
                   <span>Source: simulated</span>
                   <span>·</span>
-                  <span>Link: {latest.linkMode === "disconnected" ? "disconnected (simulated)" : "simulated link · no real 5G"}</span>
+                  <span>Link: {latest.linkMode === "disconnected" ? "disconnected (simulated)" : "simulated link"}</span>
                   <span>·</span>
-                  <span>Example timestamp: {latest.timestamp.slice(11, 19)}Z</span>
+                  <span>Timestamp: {latest.timestamp.slice(11, 19)}Z</span>
                 </div>
                 <div className="mt-2 text-[10px] text-muted-foreground">
-                  Example warning conditions used by this demo: vibration above 3.0 mm/s and power above 19.0 kW. These are illustrative values, not universal engineering limits.
+                  Example warning conditions: vibration above 3.0 mm/s and power above 19.0 kW. These are illustrative values, not universal engineering limits.
                 </div>
               </CardContent>
             </Card>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <Card>
-                <CardHeader><CardTitle className="text-sm">Deterministic detection</CardTitle></CardHeader>
-                <CardContent>
-                  <Badge variant={finding.healthStatus === "healthy" ? "success" : finding.healthStatus === "unknown" ? "secondary" : "warning"}>
-                    {finding.healthStatus === "unknown" ? "Unknown" : finding.severity}
-                  </Badge>
-                  <div className="mt-3 text-sm font-semibold">{finding.title}</div>
-                  <div className="mt-2 space-y-1 text-xs leading-5 text-muted-foreground">
-                    {finding.evidence.map((item) => <p key={item}>{item}</p>)}
+            {/* Detection reasoning trace */}
+            <Card className="border-sky-500/20">
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Brain className="h-4 w-4 text-sky-500" /> Detection reasoning
+                  </CardTitle>
+                  {streaming && (
+                    <span className="flex items-center gap-1 text-[10px] text-sky-500">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" /> evaluating
+                    </span>
+                  )}
+                </div>
+                <CardDescription>Step-by-step logic the engine runs on each reading</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-2.5">
+                  {reasoningTrace.steps.map((step) => (
+                    <div key={step.step} className="flex items-start gap-3">
+                      <div className="mt-0.5 flex items-center gap-2">
+                        <span className={`h-2 w-2 rounded-full ${stepDotColor[step.status]}`} />
+                        <span className="text-[10px] font-mono text-muted-foreground">{step.step}</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <span className={`text-xs font-medium ${stepStatusColor[step.status]}`}>{step.label}</span>
+                        <div className="text-[11px] leading-4 text-muted-foreground">{step.detail}</div>
+                      </div>
+                    </div>
+                  ))}
+                  <div className="mt-3 rounded-md border border-border bg-muted/30 px-3 py-2">
+                    <span className="text-[10px] font-medium text-muted-foreground">Conclusion: </span>
+                    <span className="text-xs font-semibold text-foreground">{reasoningTrace.conclusion}</span>
                   </div>
-                  {canCreateTask && (
-                    <Button size="sm" className="mt-3" onClick={createInspectionTask}>
-                      <Wrench className="h-4 w-4" /> Create Inspection Task
-                    </Button>
-                  )}
-                  {workOrder && (
-                    <Link href="/maintenance" className="mt-3 inline-block">
-                      <Button size="sm" variant="outline">Open {workOrder.id} · {workOrder.status.replaceAll("_", " ")}</Button>
-                    </Link>
-                  )}
-                  {isRecoveryReady && (
-                    <Button size="sm" className="mt-3" onClick={verifyRecovery}>
-                      Verify Recovery · {recoveryStatus === "met" ? "Verified" : "Check readings"}
-                    </Button>
-                  )}
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Predictive forecast */}
+            {started && topForecast && (
+              <Card className="border-sky-500/20">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <TrendingUp className="h-4 w-4 text-sky-500" /> Predictive forecast
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="space-y-2">
+                    {forecasts.map((f) => (
+                      <div key={f.metric} className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-xs">
+                        <span className="capitalize text-muted-foreground">{f.metric}</span>
+                        <span className={`font-medium ${f.cyclesToThreshold !== null ? "text-amber-500" : f.current > f.threshold ? "text-rose-500" : "text-emerald-500"}`}>
+                          {f.current.toFixed(1)} {f.metric === "temperature" ? "°C" : f.metric === "vibration" ? "mm/s" : "kW"}
+                          {f.cyclesToThreshold !== null && (
+                            <span className="ml-1 text-amber-500">→ {f.cyclesToThreshold} cycle{f.cyclesToThreshold === 1 ? "" : "s"}</span>
+                          )}
+                        </span>
+                      </div>
+                    ))}
+                    <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
+                      {topForecast.summary}
+                    </div>
+                  </div>
                 </CardContent>
               </Card>
+            )}
 
+            {/* AI narrative */}
+            {started && (
               <Card>
-                <CardHeader><CardTitle className="text-sm">AI explanation</CardTitle></CardHeader>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Sparkles className="h-4 w-4 text-violet-500" /> AI explanation
+                  </CardTitle>
+                </CardHeader>
                 <CardContent className="text-xs leading-5 text-muted-foreground">
-                  <Badge variant={aiStatus === "live" ? "success" : "secondary"} className="mb-3">
-                    {aiStatus === "live" ? "Validated provider explanation" : aiStatus === "checking" ? "Checking provider" : "Deterministic fallback"}
-                  </Badge>
-                  <div>{aiSummary || `${finding.title}. ${finding.evidence.join(" ")}`}</div>
-                  <div className="mt-2">AI explains evidence only; it does not determine health or approve maintenance.</div>
+                  {aiNarrative.status === "fetching" && (
+                    <div className="flex items-center gap-2">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-500" /> AI is analysing the latest finding...
+                    </div>
+                  )}
+                  {aiNarrative.status === "live" && aiNarrative.explanation && (
+                    <div className="space-y-2">
+                      <Badge variant="success" className="text-[9px]">Live AI explanation</Badge>
+                      <div className="text-xs leading-5 text-foreground">{aiNarrative.explanation.summary}</div>
+                      <div className="text-[11px]"><span className="font-medium">Likely cause: </span>{aiNarrative.explanation.likelyCause}</div>
+                      <div className="text-[11px]"><span className="font-medium">Recommendation: </span>{aiNarrative.explanation.recommendedAction}</div>
+                    </div>
+                  )}
+                  {aiNarrative.status === "fallback" && (
+                    <div className="space-y-2">
+                      <Badge variant="secondary" className="text-[9px]">Deterministic fallback</Badge>
+                      <div className="text-xs leading-5">{finding.evidence.join(" ")}</div>
+                      <div className="text-[11px]"><span className="font-medium">Likely cause: </span>{finding.likelyCause}</div>
+                      <div className="text-[10px]">AI provider not configured. Showing deterministic evidence.</div>
+                    </div>
+                  )}
+                  {aiNarrative.status === "idle" && (
+                    <div>AI explanation will appear automatically when a finding is detected.</div>
+                  )}
                 </CardContent>
               </Card>
-            </div>
+            )}
 
-            {stage === "maintenance-action" && (
+            {/* Maintenance actions */}
+            {canCreateTask && (
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/25 bg-amber-500/5 p-4 text-sm">
-                <span>Human action required before simulated repair.</span>
-                {workOrder ? (
-                  <Link href="/maintenance"><Button size="sm" variant="outline">Review {workOrder.id} in Maintenance Tasks</Button></Link>
-                ) : <span className="text-xs text-muted-foreground">Create an inspection task from the finding above.</span>}
+                <span>Deterioration warning detected. Create an inspection task.</span>
+                <Button size="sm" onClick={createInspectionTask}>
+                  <Wrench className="h-3.5 w-3.5" /> Create Inspection Task
+                </Button>
               </div>
             )}
-
-            {stage === "repair" && workOrder?.status === "repair_complete" && (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-500/25 bg-sky-500/5 p-4 text-sm">
-                <span>Repair recorded. Use Next Event to load the final verification sample.</span>
-              </div>
+            {workOrder && (
+              <Link href="/maintenance" className="block">
+                <Button size="sm" variant="outline">Open {workOrder.id} · {workOrder.status.replaceAll("_", " ")} in Maintenance</Button>
+              </Link>
+            )}
+            {isRecoveryReady && (
+              <Button size="sm" onClick={verifyRecovery}>
+                Verify Recovery · {recoveryStatus === "met" ? "Verified" : "Check readings"}
+              </Button>
             )}
 
-            {stage === "recovery-verification" && workOrder && (
-              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-border p-4 text-sm">
-                <span>{recoveryStatus === "met" ? "Recovery Verified" : "Recovery Not Yet Verified"}</span>
-                {workOrder.status === "repair_complete" && <Button size="sm" onClick={verifyRecovery}>Check recovery conditions</Button>}
-              </div>
-            )}
-
+            {/* Event history */}
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <CardTitle className="text-sm">Shared event history</CardTitle>
+                  <CardTitle className="text-sm">Event history</CardTitle>
                   <Link href="/dashboard" className="text-xs text-emerald-500 hover:underline">Building Overview</Link>
                 </div>
               </CardHeader>
               <CardContent className="space-y-2">
-                {events.length ? events.slice(0, 7).map((event) => (
+                {events.length ? events.slice(0, 8).map((event) => (
                   <div key={event.id} className="rounded-md border border-border px-3 py-2 text-xs text-muted-foreground">
                     <span className="mr-2 font-mono">{event.timestamp.slice(11, 16)}</span>{event.message}
                   </div>
-                )) : <div className="text-xs text-muted-foreground">Start the scenario to record simulation events.</div>}
+                )) : <div className="text-xs text-muted-foreground">Start the scenario to record events.</div>}
               </CardContent>
             </Card>
           </div>

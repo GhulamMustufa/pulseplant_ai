@@ -1,20 +1,34 @@
 "use client";
 
-import { AlertTriangle, ArrowRight, BrainCircuit, CheckCircle2, Eye, ShieldCheck, Wrench } from "lucide-react";
+import { AlertTriangle, ArrowRight, Brain, CheckCircle2, Eye, Sparkles, ShieldCheck, Wrench } from "lucide-react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useAppState } from "@/lib/app-state";
-import { getStageGuidance, simulationStageLabel, SimulationStage } from "@/lib/simulation";
+import { getStageGuidance, simulationStageLabel } from "@/lib/simulation";
+import { buildReasoningTrace } from "@/lib/reasoning";
 
 export default function DiagnosticsPage() {
-  const { finding, recurrence, stage, started, workOrder, recoveryStatus, events, createInspectionTask } = useAppState();
-  const stagePath: SimulationStage[] = ["healthy", "early-changes", "warning-detected", "maintenance-action", "repair", "recovery-verification"];
-  const currentStageIndex = stagePath.indexOf(stage);
-  const canCreateTask = finding.code === "PUMP_DETERIORATION" && !workOrder;
+  const { finding, readings, recurrence, stage, started, streaming, workOrder, recoveryStatus, events, aiNarrative, createInspectionTask } = useAppState();
+  const canCreateTask = finding.code === "PUMP_DETERIORATION" && stage === "warning-paused" && !workOrder;
   const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
+  const reasoningTrace = buildReasoningTrace(readings, finding);
+
+  const stepStatusColor: Record<string, string> = {
+    pass: "text-emerald-500",
+    info: "text-sky-500",
+    warn: "text-amber-500",
+    reject: "text-rose-500",
+  };
+
+  const stepDotColor: Record<string, string> = {
+    pass: "bg-emerald-500",
+    info: "bg-sky-500",
+    warn: "bg-amber-500",
+    reject: "bg-rose-500",
+  };
 
   return (
     <AppShell>
@@ -24,16 +38,19 @@ export default function DiagnosticsPage() {
             <div className="text-xs text-muted-foreground">Meridian Commercial Tower · CHW-P-02</div>
             <h1 className="mt-1 text-2xl font-bold tracking-tight">What's Happening?</h1>
           </div>
-          <Badge variant="secondary">
-            <BrainCircuit className="mr-1 h-3 w-3" /> What PulsePlant found · Human review needed
-          </Badge>
-          <Badge variant="secondary" className="mt-2">SIMULATED DATA · {simulationStageLabel(stage)}</Badge>
+          <div className="flex flex-wrap gap-2">
+            <Badge variant="secondary">
+              <Brain className="mr-1 h-3 w-3" /> Detection engine analysis
+            </Badge>
+            <Badge variant="secondary">SIMULATED DATA · {simulationStageLabel(stage)}</Badge>
+          </div>
         </div>
 
         {/* Stage guidance banner */}
         <div className="mb-4 rounded-lg border border-border bg-card/40 p-3 text-sm">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-foreground">{guidance.shortMessage}</span>
+            {streaming && <span className="text-[10px] text-sky-500">· live data streaming</span>}
             <span className="text-muted-foreground">·</span>
             <span className="text-xs text-muted-foreground">Next: {guidance.nextAction}</span>
           </div>
@@ -41,6 +58,7 @@ export default function DiagnosticsPage() {
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[1.35fr_0.65fr]">
+          {/* Finding detail card */}
           <Card className="border-amber-500/25">
             <CardHeader>
               <div className="flex items-start justify-between gap-4">
@@ -87,11 +105,13 @@ export default function DiagnosticsPage() {
                 <CardTitle className="text-2xl">{finding.healthStatus === "unknown" ? "Unknown" : finding.severity === "critical" ? "Urgent" : "Needs attention"}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="h-2 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${finding.healthStatus === "healthy" ? "bg-emerald-500" : finding.healthStatus === "unknown" ? "bg-muted-foreground" : "bg-amber-500"}`} style={{ width: `${finding.healthScore}%` }} /></div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full transition-all duration-700 ${finding.healthStatus === "healthy" ? "bg-emerald-500" : finding.healthStatus === "unknown" ? "bg-muted-foreground" : "bg-amber-500"}`} style={{ width: `${finding.healthScore}%` }} /></div>
                 <div className="flex justify-between text-xs"><span className="text-muted-foreground">Uncertainty</span><span className="font-medium">{finding.uncertainty}</span></div>
-                <div className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
-                  {finding.illustrativeRiskWindow}
-                </div>
+                {finding.illustrativeRiskWindow && (
+                  <div className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
+                    {finding.illustrativeRiskWindow}
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -108,6 +128,87 @@ export default function DiagnosticsPage() {
             </Card>
           </div>
         </div>
+
+        {/* Detection reasoning trace */}
+        <Card className="mt-4 border-sky-500/20">
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Brain className="h-4 w-4 text-sky-500" /> How the detection engine reached this conclusion
+              </CardTitle>
+              {streaming && (
+                <span className="flex items-center gap-1 text-[10px] text-sky-500">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" /> evaluating live
+                </span>
+              )}
+            </div>
+            <CardDescription>Step-by-step reasoning applied to each reading as it arrives</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2.5">
+              {reasoningTrace.steps.map((step) => (
+                <div key={step.step} className="flex items-start gap-3">
+                  <div className="mt-0.5 flex items-center gap-2">
+                    <span className={`h-2 w-2 rounded-full ${stepDotColor[step.status]}`} />
+                    <span className="text-[10px] font-mono text-muted-foreground">{step.step}</span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <span className={`text-xs font-medium ${stepStatusColor[step.status]}`}>{step.label}</span>
+                    <div className="text-[11px] leading-4 text-muted-foreground">{step.detail}</div>
+                  </div>
+                </div>
+              ))}
+              <div className="mt-3 rounded-md border border-border bg-muted/30 px-3 py-2">
+                <span className="text-[10px] font-medium text-muted-foreground">Conclusion: </span>
+                <span className="text-xs font-semibold text-foreground">{reasoningTrace.conclusion}</span>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* AI explanation — auto-fetched */}
+        {started && (
+          <Card className="mt-4">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Sparkles className="h-4 w-4 text-violet-500" /> AI explanation
+              </CardTitle>
+              <CardDescription>Automatically generated when the finding changes</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {aiNarrative.status === "fetching" && (
+                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-500" /> AI is analysing...
+                </div>
+              )}
+              {aiNarrative.status === "live" && aiNarrative.explanation && (
+                <div className="space-y-2">
+                  <Badge variant="success" className="text-[9px]">Live AI explanation</Badge>
+                  <div className="text-sm leading-5 text-foreground">{aiNarrative.explanation.summary}</div>
+                  <div className="text-xs text-muted-foreground">
+                    <span className="font-medium">Likely cause: </span>{aiNarrative.explanation.likelyCause}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    <span className="font-medium">Recommendation: </span>{aiNarrative.explanation.recommendedAction}
+                  </div>
+                </div>
+              )}
+              {aiNarrative.status === "fallback" && (
+                <div className="space-y-2">
+                  <Badge variant="secondary" className="text-[9px]">Deterministic fallback</Badge>
+                  <div className="text-sm leading-5 text-muted-foreground">{finding.evidence.join(" ")}</div>
+                  <div className="text-xs text-muted-foreground">
+                    <span className="font-medium">Likely cause: </span>{finding.likelyCause}
+                  </div>
+                  <div className="text-[10px] text-muted-foreground">AI provider not configured. Showing deterministic evidence.</div>
+                </div>
+              )}
+              {aiNarrative.status === "idle" && (
+                <div className="text-xs text-muted-foreground">AI explanation will appear automatically when a finding is detected.</div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <Card>
@@ -128,44 +229,23 @@ export default function DiagnosticsPage() {
                     <Wrench className="h-4 w-4" /> Open task · {workOrder.status.replaceAll("_", " ")} <ArrowRight className="h-3 w-3" />
                   </Button>
                 </Link>
-              ) : <div className="mt-4 text-xs text-muted-foreground">A task can be created from a sustained warning after it is detected.</div>}
+              ) : <div className="mt-4 text-xs text-muted-foreground">A task can be created when a deterioration warning is detected.</div>}
             </CardContent>
           </Card>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">What stage are the readings at?</CardTitle>
+              <CardTitle className="text-base">Event timeline</CardTitle>
             </CardHeader>
-            <CardContent>
-              <div className="flex items-center gap-2">
-                {["Baseline", "Change", "Warning", "Task", "Repair", "Verify"].map((label, index) => (
-                  <div key={label} className="flex flex-1 items-center">
-                    <div className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold ${
-                      index <= currentStageIndex ? "bg-amber-500 text-black" : "border border-border text-muted-foreground"
-                    }`}>{index + 1}</div>
-                    {index < 5 && <div className={`h-px flex-1 ${index < currentStageIndex ? "bg-amber-500/50" : "bg-border"}`} />}
-                  </div>
-                ))}
-              </div>
-              <div className="mt-2 grid grid-cols-6 text-[9px] text-muted-foreground">
-                {["Baseline", "Change", "Warning", "Task", "Repair", "Verify"].map((label) => <span key={label}>{label}</span>)}
-              </div>
+            <CardContent className="space-y-2">
+              {events.length ? events.slice(0, 6).map((event) => (
+                <div key={event.id} className="grid grid-cols-[48px_1fr] gap-3 text-xs">
+                  <span className="font-mono text-muted-foreground">{event.timestamp.slice(11, 16)}</span>
+                  <span>{event.message}</span>
+                </div>
+              )) : <div className="text-xs text-muted-foreground">Start the demo to build an event timeline.</div>}
             </CardContent>
           </Card>
         </div>
-        <Card className="mt-4">
-          <CardHeader>
-            <CardTitle className="text-base">Shared simulation event history</CardTitle>
-            <CardDescription>Events are recorded from the same state used by the other screens.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-2">
-            {events.length ? events.slice(0, 5).map((event) => (
-              <div key={event.id} className="grid grid-cols-[48px_1fr] gap-3 text-xs">
-                <span className="font-mono text-muted-foreground">{event.timestamp.slice(11, 16)}</span>
-                <span>{event.message}</span>
-              </div>
-            )) : <div className="text-xs text-muted-foreground">Start the simulation to build a shared event history.</div>}
-          </CardContent>
-        </Card>
       </main>
     </AppShell>
   );

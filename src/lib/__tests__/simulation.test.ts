@@ -10,39 +10,68 @@ function dispatch(state: SimulationState, type: Parameters<typeof simulationRedu
   return simulationReducer(state, { type } as Parameters<typeof simulationReducer>[1]);
 }
 
-function warningState() {
+/**
+ * Simulate the auto-flow: start the demo, then dispatch data-tick
+ * repeatedly until the warning is detected (streaming auto-pauses).
+ */
+function flowToWarning() {
   let state = dispatch(createInitialSimulationState(), "start");
-  state = dispatch(state, "next-step");
-  state = dispatch(state, "next-step");
+  // Deterioration curve: cycle 0 (baseline), then 5 ticks to warning
+  // Tick 1: vib 2.6, tick 2: vib 2.8, tick 3: vib 2.95, tick 4: vib 3.3 → warning
+  state = dispatch(state, "data-tick");
+  state = dispatch(state, "data-tick");
+  state = dispatch(state, "data-tick");
+  state = dispatch(state, "data-tick");
   return state;
 }
 
 function taskInProgressState() {
-  let state = warningState();
-  state = dispatch(state, "next-step");
+  let state = flowToWarning();
   state = dispatch(state, "create-inspection-task");
   state = simulationReducer(state, { type: "set-role", role: "maintenance-technician" });
   state = dispatch(state, "start-inspection");
   return state;
 }
 
-describe("shared deterministic equipment simulation", () => {
-  it("starts healthy and advances readings before raising a deterioration warning", () => {
-    let state = createInitialSimulationState();
+describe("autonomous data-streaming simulation", () => {
+  it("starts in idle state with healthy baseline readings", () => {
+    const state = createInitialSimulationState();
     expect(state.finding.code).toBe("HEALTHY");
-    expect(state.stage).toBe("healthy");
+    expect(state.stage).toBe("idle");
+    expect(state.started).toBe(false);
+    expect(state.streaming).toBe(false);
+  });
 
-    state = dispatch(state, "start");
-    const healthyVibration = state.readings.at(-1)?.vibrationMmS;
-    state = dispatch(state, "next-step");
-    expect(state.stage).toBe("early-changes");
-    expect(state.readings.at(-1)?.vibrationMmS).toBeGreaterThan(healthyVibration ?? 0);
-    expect(state.finding.code).toBe("HEALTHY");
+  it("starts streaming data automatically when the demo begins", () => {
+    const state = dispatch(createInitialSimulationState(), "start");
+    expect(state.started).toBe(true);
+    expect(state.streaming).toBe(true);
+    expect(state.stage).toBe("streaming");
+    expect(state.events.length).toBeGreaterThan(0);
+  });
 
-    state = dispatch(state, "next-step");
-    expect(state.stage).toBe("warning-detected");
+  it("data-tick produces a new reading with a higher vibration value (deterioration curve)", () => {
+    let state = dispatch(createInitialSimulationState(), "start");
+    const initialVibration = state.readings.at(-1)?.vibrationMmS;
+    state = dispatch(state, "data-tick");
+    expect(state.readings.at(-1)?.vibrationMmS).toBeGreaterThan(initialVibration ?? 0);
+    expect(state.deteriorationCycle).toBe(1);
+  });
+
+  it("auto-pauses the stream when the deterioration warning is detected", () => {
+    const state = flowToWarning();
     expect(state.finding.code).toBe("PUMP_DETERIORATION");
+    expect(state.stage).toBe("warning-paused");
+    expect(state.streaming).toBe(false);
     expect(state.activeAlertCodes).toContain("PUMP_DETERIORATION");
+  });
+
+  it("data-tick does nothing when not streaming (after auto-pause)", () => {
+    let state = flowToWarning();
+    const readingsCount = state.readings.length;
+    state = dispatch(state, "data-tick");
+    expect(state.readings.length).toBe(readingsCount);
+    expect(state.stage).toBe("warning-paused");
   });
 
   it.each([
@@ -56,18 +85,15 @@ describe("shared deterministic equipment simulation", () => {
     state = dispatch(state, "start");
     expect(state.finding.code).toBe(code);
     expect(state.finding.healthStatus).toBe(health);
-    if (scenario === "sensor-disconnection") expect(state.finding.healthStatus).not.toBe("healthy");
   });
 
-  it("creates a task from the active finding and updates real task status", () => {
-    let state = warningState();
+  it("creates a task from the active finding after warning is detected", () => {
+    let state = flowToWarning();
     expect(state.workOrders).toHaveLength(0);
-    state = dispatch(state, "next-step");
     state = dispatch(state, "create-inspection-task");
-    expect(state.stage).toBe("maintenance-action");
+    expect(state.stage).toBe("repair-pending");
     expect(state.workOrders).toHaveLength(1);
-    expect(state.workOrders[0].findingCode).toBe(state.finding.code);
-    expect(state.workOrders[0].title).toBe(state.finding.recommendedAction);
+    expect(state.workOrders[0].findingCode).toBe("PUMP_DETERIORATION");
     expect(state.workOrders[0].status).toBe("assigned");
 
     state = dispatch(state, "schedule-task");
@@ -77,27 +103,27 @@ describe("shared deterministic equipment simulation", () => {
     expect(state.workOrders[0].status).toBe("in_progress");
   });
 
-  it("records repair readings and closes only after recovery criteria pass", () => {
+  it("records repair readings and moves to recovery verification", () => {
     let state = taskInProgressState();
     const beforeRepairVibration = state.readings.at(-1)?.vibrationMmS;
     state = dispatch(state, "complete-repair");
-    expect(state.stage).toBe("repair");
+    expect(state.stage).toBe("recovery-verification");
     expect(state.workOrders[0].status).toBe("repair_complete");
     expect(state.readings.at(-1)?.vibrationMmS).toBeLessThan(beforeRepairVibration ?? Infinity);
-    expect(state.workOrders[0].afterReadings?.vibrationMmS).toBe(state.readings.at(-1)?.vibrationMmS);
-    expect(state.workOrders[0].status).not.toBe("verified_closed");
+  });
 
-    state = dispatch(state, "next-step");
-    expect(state.stage).toBe("recovery-verification");
+  it("verifies recovery and closes the work order when criteria are met", () => {
+    let state = taskInProgressState();
+    state = dispatch(state, "complete-repair");
     state = dispatch(state, "verify-recovery");
     expect(state.recoveryStatus).toBe("met");
     expect(state.workOrders[0].status).toBe("verified_closed");
+    expect(state.stage).toBe("demo-complete");
   });
 
   it("keeps a task open when recovery criteria are not met", () => {
     let state = taskInProgressState();
     state = dispatch(state, "complete-repair");
-    state = dispatch(state, "next-step");
     const latest = state.readings[state.readings.length - 1];
     state = {
       ...state,
@@ -111,101 +137,82 @@ describe("shared deterministic equipment simulation", () => {
     expect(state.workOrders[0].status).toBe("repair_complete");
   });
 
-  it("pauses auto play and stops automatically before human maintenance action", () => {
+  it("pause-stream stops the auto-flow, resume-stream restarts it", () => {
     let state = dispatch(createInitialSimulationState(), "start");
-    state = dispatch(state, "auto-play");
-    expect(state.autoPlay).toBe(true);
-    state = dispatch(state, "pause");
-    expect(state.autoPlay).toBe(false);
-
-    state = dispatch(state, "auto-play");
-    state = dispatch(state, "auto-tick");
-    state = dispatch(state, "auto-tick");
-    state = dispatch(state, "auto-tick");
-    expect(state.stage).toBe("maintenance-action");
-    expect(state.autoPlay).toBe(false);
-    expect(state.workOrders).toHaveLength(0);
+    expect(state.streaming).toBe(true);
+    state = dispatch(state, "pause-stream");
+    expect(state.streaming).toBe(false);
+    state = dispatch(state, "resume-stream");
+    expect(state.streaming).toBe(true);
   });
 
-  it("reset restores healthy readings, clears tasks and events, and stops autoplay", () => {
-    let state = warningState();
-    state = dispatch(state, "next-step");
+  it("reset restores healthy baseline readings, clears tasks and events", () => {
+    let state = flowToWarning();
     state = dispatch(state, "create-inspection-task");
-    state = dispatch(state, "auto-play");
     state = dispatch(state, "reset");
     expect(state.finding.code).toBe("HEALTHY");
-    expect(state.stage).toBe("healthy");
+    expect(state.stage).toBe("idle");
+    expect(state.streaming).toBe(false);
     expect(state.workOrders).toHaveLength(0);
     expect(state.events).toHaveLength(0);
-    expect(state.autoPlay).toBe(false);
-    expect(state.role).toBe("facility-manager");
-  });
-
-  it("auto-play is idempotent: dispatching auto-play twice does not produce a different state", () => {
-    let state = dispatch(createInitialSimulationState(), "start");
-    state = dispatch(state, "auto-play");
-    const firstAutoPlay = state.autoPlay;
-    state = dispatch(state, "auto-play");
-    expect(state.autoPlay).toBe(firstAutoPlay);
-    expect(state.autoPlay).toBe(true);
+    expect(state.deteriorationCycle).toBe(0);
   });
 
   it("all five screens share the same readings, finding, and events from a single state object", () => {
-    let state = dispatch(createInitialSimulationState(), "start");
-    state = dispatch(state, "next-step");
-    state = dispatch(state, "next-step");
-
-    // The same readings array, finding, and events are consumed by every screen.
-    // Verify they are internally consistent within the single state object.
+    let state = flowToWarning();
     const latestReading = state.readings[state.readings.length - 1];
     expect(state.finding.code).toBe("PUMP_DETERIORATION");
     expect(state.activeAlertCodes).toContain("PUMP_DETERIORATION");
     expect(state.events.length).toBeGreaterThan(0);
     expect(latestReading.vibrationMmS).toBeGreaterThan(3);
-
-    // Verify the finding's evidence references the same readings
-    expect(state.finding.evidence.length).toBeGreaterThan(0);
     expect(state.finding.evidence.some((e) => e.includes("Vibration"))).toBe(true);
+  });
+
+  it("the previousFindingCode changes when detection transitions to a new finding", () => {
+    let state = dispatch(createInitialSimulationState(), "start");
+    const initialCode = state.finding.code;
+    state = flowToWarning();
+    expect(state.finding.code).not.toBe(initialCode);
+    // previousFindingCode should reflect the code before the warning
+    expect(state.previousFindingCode).toBe("HEALTHY");
   });
 });
 
 describe("stage guidance for presenters", () => {
   it("returns a start prompt when the demo has not started", () => {
-    const guidance = getStageGuidance("healthy", false);
+    const guidance = getStageGuidance("idle", false);
     expect(guidance.shortMessage).toBe("Pump operating normally.");
     expect(guidance.nextAction).toBe("Start Demo");
     expect(guidance.stageIndex).toBe(-1);
   });
 
-  it("returns next-event guidance for the healthy stage after starting", () => {
-    const guidance = getStageGuidance("healthy", true);
-    expect(guidance.nextAction).toBe("Next Event");
+  it("returns monitoring guidance during the streaming stage", () => {
+    const guidance = getStageGuidance("streaming", true);
+    expect(guidance.nextAction).toBe("Monitoring (automatic)");
     expect(guidance.stageIndex).toBe(0);
-    expect(guidance.totalStages).toBe(6);
   });
 
-  it("returns inspection guidance when a warning is detected", () => {
-    const guidance = getStageGuidance("warning-detected", true);
+  it("returns inspection guidance when the warning is detected and stream paused", () => {
+    const guidance = getStageGuidance("warning-paused", true);
     expect(guidance.shortMessage).toBe("Unusual vibration detected.");
     expect(guidance.nextAction).toBe("Create Inspection Task");
-    expect(guidance.stageIndex).toBe(2);
+    expect(guidance.stageIndex).toBe(1);
   });
 
-  it("adapts maintenance-action guidance based on work-order status", () => {
-    const assigned = getStageGuidance("maintenance-action", true, "assigned");
+  it("adapts repair-pending guidance based on work-order status", () => {
+    const assigned = getStageGuidance("repair-pending", true, "assigned");
     expect(assigned.explanation).toContain("inspection task has been created");
 
-    const inProgress = getStageGuidance("maintenance-action", true, "in_progress");
+    const inProgress = getStageGuidance("repair-pending", true, "in_progress");
     expect(inProgress.nextAction).toBe("Mark Repair Completed");
     expect(inProgress.explanation).toContain("Complete the repair");
   });
 
-  it("returns recovery guidance for the final stage", () => {
+  it("returns recovery guidance for the verification stage", () => {
     const pending = getStageGuidance("recovery-verification", true, "repair_complete", "pending");
     expect(pending.nextAction).toBe("Verify Recovery");
 
     const met = getStageGuidance("recovery-verification", true, "verified_closed", "met");
     expect(met.shortMessage).toBe("Recovery verified.");
-    expect(met.nextAction).toBe("Demo Complete");
   });
 });

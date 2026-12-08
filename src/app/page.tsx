@@ -38,12 +38,13 @@ export default function LandingPage() {
                 Made for building maintenance teams
               </Badge>
               <h1 className="max-w-3xl text-4xl font-bold leading-[1.08] tracking-tight sm:text-6xl">
-                Know when your equipment needs attention{" "}
-                <span className="text-emerald-500">— before it breaks.</span>
+                Equipment intelligence that thinks{" "}
+                <span className="text-emerald-500">— in real time.</span>
               </h1>
               <p className="mt-6 max-w-2xl text-base leading-7 text-muted-foreground sm:text-lg">
-                PulsePlant AI helps building teams spot early signs of chiller pump problems, understand what may be
-                causing them, and plan maintenance before a small issue becomes a costly disruption.
+                PulsePlant AI streams live equipment data, runs context-aware detection on every reading,
+                and explains what's happening in plain English. Watch a chiller pump develop a fault — the
+                detection engine reasons through each step and predicts when inspection is needed.
               </p>
               <div className="mt-8 flex flex-col gap-3 sm:flex-row">
                 <Link href="/dashboard">
@@ -120,10 +121,10 @@ export default function LandingPage() {
           </div>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              ["WATCH", "Keep track", "Follow equipment readings as they change."],
-              ["UNDERSTAND", "See why", "Spot unusual changes and see what may be causing them."],
-              ["TAKE ACTION", "Choose the next step", "Get clear inspection suggestions and maintenance priorities."],
-              ["CHECK", "Confirm the repair", "Compare readings after repair to see whether the pump improved."],
+              ["STREAM", "Live data flows", "Sensor readings arrive automatically — no manual buttons."],
+              ["REASON", "Detection engine thinks", "Each reading is evaluated: data quality, ambient context, trend analysis."],
+              ["PREDICT", "See what's coming", "Trend projections estimate when thresholds will be crossed."],
+              ["ACT", "Human-in-the-loop", "Create inspection tasks, complete repairs, verify recovery."],
             ].map(([step, title, description], index) => (
               <Card key={step} className="glass">
                 <CardHeader>

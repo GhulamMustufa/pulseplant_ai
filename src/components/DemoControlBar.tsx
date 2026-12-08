@@ -1,6 +1,6 @@
 "use client";
 
-import { Pause, Play, RotateCcw, SkipForward, X } from "lucide-react";
+import { Pause, Play, RotateCcw, Radio } from "lucide-react";
 import { useAppState } from "@/lib/app-state";
 import { getStageGuidance, simulationStageLabel } from "@/lib/simulation";
 import { Badge } from "@/components/ui/Badge";
@@ -10,14 +10,13 @@ export function DemoControlBar() {
   const {
     started,
     stage,
-    autoPlay,
+    streaming,
     activeScenario,
     workOrder,
     recoveryStatus,
     startScenario,
-    nextStep,
-    autoPlayScenario,
-    pause,
+    pauseStream,
+    resumeStream,
     reset,
   } = useAppState();
 
@@ -28,32 +27,33 @@ export function DemoControlBar() {
     recoveryStatus,
   );
 
-  const canAdvance =
-    started &&
-    activeScenario === "deterioration" &&
-    ((stage === "healthy" || stage === "early-changes" || stage === "warning-detected") ||
-      (stage === "repair" && workOrder?.status === "repair_complete"));
-
-  const canAutoPlay =
-    started &&
-    !autoPlay &&
-    activeScenario === "deterioration" &&
-    stage !== "scenario-result" &&
-    stage !== "recovery-verification" &&
-    stage !== "maintenance-action";
-
   const statusColor =
-    !started || stage === "healthy"
+    !started || stage === "idle"
       ? "text-emerald-500"
-      : stage === "early-changes"
+      : stage === "streaming"
         ? "text-sky-500"
-        : stage === "warning-detected" || stage === "maintenance-action"
+        : stage === "warning-paused"
           ? "text-amber-500"
-          : stage === "repair"
-            ? "text-sky-500"
+          : stage === "repair-pending"
+            ? "text-amber-500"
+            : stage === "recovery-verification"
+              ? recoveryStatus === "met"
+                ? "text-emerald-500"
+                : "text-sky-500"
+              : "text-emerald-500";
+
+  const dotColor =
+    !started || stage === "idle"
+      ? "bg-emerald-500"
+      : stage === "streaming"
+        ? "bg-sky-500"
+        : stage === "warning-paused"
+          ? "bg-amber-500"
+          : stage === "repair-pending"
+            ? "bg-amber-500"
             : recoveryStatus === "met"
-              ? "text-emerald-500"
-              : "text-muted-foreground";
+              ? "bg-emerald-500"
+              : "bg-sky-500";
 
   return (
     <div
@@ -62,6 +62,16 @@ export function DemoControlBar() {
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2.5 sm:px-6">
         <div className="flex min-w-0 flex-1 items-center gap-3">
+          {/* Live streaming indicator */}
+          {streaming && (
+            <span className="relative flex h-2 w-2 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-sky-400 opacity-75" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-sky-500" />
+            </span>
+          )}
+          {!streaming && started && (
+            <span className={`h-2 w-2 shrink-0 rounded-full ${dotColor}`} />
+          )}
           <div className="flex items-center gap-2">
             <span className={`text-xs font-semibold ${statusColor}`}>
               {guidance.shortMessage}
@@ -70,7 +80,7 @@ export function DemoControlBar() {
           <span className="hidden text-[10px] text-muted-foreground sm:inline">
             {simulationStageLabel(stage)}
             {guidance.stageIndex >= 0 && (
-              <> · Stage {guidance.stageIndex + 1} / {guidance.totalStages}</>
+              <> · Phase {guidance.stageIndex + 1} / {guidance.totalStages}</>
             )}
           </span>
         </div>
@@ -81,32 +91,19 @@ export function DemoControlBar() {
               <Play className="h-3.5 w-3.5" /> Start Demo
             </Button>
           )}
-          {started && canAdvance && (
-            <Button size="sm" variant="outline" onClick={nextStep}>
-              <SkipForward className="h-3.5 w-3.5" /> Next Event
+          {started && streaming && (
+            <Button size="sm" variant="outline" onClick={pauseStream}>
+              <Pause className="h-3.5 w-3.5" /> Pause Stream
             </Button>
           )}
-          {canAutoPlay && (
-            <Button size="sm" variant="outline" onClick={autoPlayScenario}>
-              <Play className="h-3.5 w-3.5" /> Auto Play
-            </Button>
-          )}
-          {autoPlay && (
-            <Button size="sm" variant="outline" onClick={pause}>
-              <Pause className="h-3.5 w-3.5" /> Pause
+          {started && !streaming && stage === "streaming" && (
+            <Button size="sm" variant="outline" onClick={resumeStream}>
+              <Play className="h-3.5 w-3.5" /> Resume Stream
             </Button>
           )}
           {started && (
             <Button size="sm" variant="ghost" onClick={reset}>
-              {guidance.stageIndex >= 0 && guidance.nextAction === "Demo Complete" ? (
-                <>
-                  <RotateCcw className="h-3.5 w-3.5" /> Restart
-                </>
-              ) : (
-                <>
-                  <X className="h-3.5 w-3.5" /> Exit Demo
-                </>
-              )}
+              <RotateCcw className="h-3.5 w-3.5" /> Reset
             </Button>
           )}
         </div>

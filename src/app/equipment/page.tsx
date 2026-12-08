@@ -24,12 +24,14 @@ function SensorChart({
   title,
   dataKey,
   baseline,
+  warningThreshold,
   unit,
   color,
 }: {
   title: string;
   dataKey: "temperatureC" | "vibrationMmS" | "powerKw";
   baseline: number;
+  warningThreshold?: number;
   unit: string;
   color: string;
 }) {
@@ -38,7 +40,7 @@ function SensorChart({
     <Card>
       <CardHeader>
         <CardTitle className="text-sm">{title}</CardTitle>
-        <CardDescription>Healthy baseline: {baseline} {unit}</CardDescription>
+        <CardDescription>Baseline: {baseline} {unit}{warningThreshold ? ` · Warning: ${warningThreshold} ${unit}` : ""}</CardDescription>
       </CardHeader>
       <CardContent className="h-52">
         <ResponsiveContainer width="100%" height="100%">
@@ -48,7 +50,8 @@ function SensorChart({
             <YAxis tick={{ fontSize: 10 }} width={34} />
             <Tooltip />
             <ReferenceLine y={baseline} stroke="#94a3b8" strokeDasharray="4 4" />
-            <Line type="monotone" dataKey={dataKey} stroke={color} strokeWidth={2.5} dot={{ r: 3 }} />
+            {warningThreshold && <ReferenceLine y={warningThreshold} stroke="#f59e0b" strokeDasharray="2 2" />}
+            <Line type="monotone" dataKey={dataKey} stroke={color} strokeWidth={2.5} dot={{ r: 3 }} isAnimationActive />
           </LineChart>
         </ResponsiveContainer>
       </CardContent>
@@ -57,7 +60,7 @@ function SensorChart({
 }
 
 export default function EquipmentPage() {
-  const { latest, finding, connectivity, events, stage, activeScenario, started, workOrder, recoveryStatus } = useAppState();
+  const { latest, finding, connectivity, events, stage, activeScenario, started, streaming, workOrder, recoveryStatus, readings } = useAppState();
   const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
 
   return (
@@ -69,6 +72,7 @@ export default function EquipmentPage() {
           <div className="mt-2 flex flex-wrap gap-2 text-xs">
             <Badge variant="secondary">SIMULATED DATA · Illustrative example readings</Badge>
             <Badge variant="outline">{scenarioLabels[activeScenario as keyof typeof scenarioLabels] ?? activeScenario} · {simulationStageLabel(stage)}</Badge>
+            {streaming && <Badge variant="success"><span className="mr-1 inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live streaming</Badge>}
           </div>
         </div>
 
@@ -117,9 +121,9 @@ export default function EquipmentPage() {
         </div>
 
         <div className="mt-4 grid gap-4 lg:grid-cols-3">
-          <SensorChart title="Temperature history" dataKey="temperatureC" baseline={PUMP_BASELINE.temperatureC} unit="°C" color="#f97316" />
-          <SensorChart title="Vibration history" dataKey="vibrationMmS" baseline={PUMP_BASELINE.vibrationMmS} unit="mm/s" color="#f59e0b" />
-          <SensorChart title="Power history" dataKey="powerKw" baseline={PUMP_BASELINE.powerKw} unit="kW" color="#38bdf8" />
+          <SensorChart title="Temperature history" dataKey="temperatureC" baseline={PUMP_BASELINE.temperatureC} warningThreshold={38.5} unit="°C" color="#f97316" />
+          <SensorChart title="Vibration history" dataKey="vibrationMmS" baseline={PUMP_BASELINE.vibrationMmS} warningThreshold={3} unit="mm/s" color="#f59e0b" />
+          <SensorChart title="Power history" dataKey="powerKw" baseline={PUMP_BASELINE.powerKw} warningThreshold={19} unit="kW" color="#38bdf8" />
         </div>
 
         <div className="mt-4 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
