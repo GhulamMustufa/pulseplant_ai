@@ -7,7 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useAppState } from "@/lib/app-state";
-import { simulationStageLabel } from "@/lib/simulation";
+import { getStageGuidance, simulationStageLabel } from "@/lib/simulation";
 
 function readingValue(value: number | null | undefined, unit: string): string {
   return value === null || value === undefined ? "—" : `${value.toFixed(1)} ${unit}`;
@@ -21,6 +21,7 @@ export default function MaintenancePage() {
     workOrder,
     recoveryStatus,
     stage,
+    started,
     finding,
     events,
     createInspectionTask,
@@ -41,6 +42,7 @@ export default function MaintenancePage() {
     reopened: "Reopened",
   };
   const canCreateTask = finding.code === "PUMP_DETERIORATION" && !workOrder;
+  const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
 
   return (
     <AppShell>
@@ -60,6 +62,16 @@ export default function MaintenancePage() {
             <option value="facility-manager">Facility manager</option>
             <option value="maintenance-technician">Maintenance technician</option>
           </select>
+        </div>
+
+        {/* Stage guidance banner */}
+        <div className="mb-4 rounded-lg border border-border bg-card/40 p-3 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-foreground">{guidance.shortMessage}</span>
+            <span className="text-muted-foreground">·</span>
+            <span className="text-xs text-muted-foreground">Next: {guidance.nextAction}</span>
+          </div>
+          <div className="mt-1 text-xs leading-5 text-muted-foreground">{guidance.explanation}</div>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[1fr_1.5fr]">

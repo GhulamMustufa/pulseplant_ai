@@ -17,7 +17,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { PULSEPLANT_ASSET, PUMP_BASELINE } from "@/lib/demo-data";
 import { useAppState } from "@/lib/app-state";
-import { simulationStageLabel } from "@/lib/simulation";
+import { getStageGuidance, simulationStageLabel } from "@/lib/simulation";
 import { scenarioLabels } from "@/lib/plain-language";
 
 function SensorChart({
@@ -57,7 +57,8 @@ function SensorChart({
 }
 
 export default function EquipmentPage() {
-  const { latest, finding, connectivity, events, stage, activeScenario } = useAppState();
+  const { latest, finding, connectivity, events, stage, activeScenario, started, workOrder, recoveryStatus } = useAppState();
+  const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
 
   return (
     <AppShell>
@@ -69,6 +70,16 @@ export default function EquipmentPage() {
             <Badge variant="secondary">SIMULATED DATA · Illustrative example readings</Badge>
             <Badge variant="outline">{scenarioLabels[activeScenario as keyof typeof scenarioLabels] ?? activeScenario} · {simulationStageLabel(stage)}</Badge>
           </div>
+        </div>
+
+        {/* Stage guidance banner */}
+        <div className="mb-4 rounded-lg border border-border bg-card/40 p-3 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-foreground">{guidance.shortMessage}</span>
+            <span className="text-muted-foreground">·</span>
+            <span className="text-xs text-muted-foreground">Next: {guidance.nextAction}</span>
+          </div>
+          <div className="mt-1 text-xs leading-5 text-muted-foreground">{guidance.explanation}</div>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-4">

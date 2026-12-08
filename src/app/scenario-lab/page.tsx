@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Pause, Play, Radio, RotateCcw, SkipForward, Wrench } from "lucide-react";
+import { Radio, Wrench } from "lucide-react";
 import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useAppState } from "@/lib/app-state";
 import { scenarioLabels } from "@/lib/plain-language";
-import { DemoScenario, SimulationStage, simulationStageLabel } from "@/lib/simulation";
+import { DemoScenario, SimulationStage, getStageGuidance, simulationStageLabel } from "@/lib/simulation";
 
 const scenarios: DemoScenario[] = [
   "deterioration",
@@ -20,15 +20,6 @@ const scenarios: DemoScenario[] = [
   "internet-disconnection",
   "invalid-values",
   "insufficient-history",
-];
-
-const stageOrder: SimulationStage[] = [
-  "healthy",
-  "early-changes",
-  "warning-detected",
-  "maintenance-action",
-  "repair",
-  "recovery-verification",
 ];
 
 const stageDescriptions: Record<SimulationStage, string> = {
@@ -47,14 +38,8 @@ export default function ScenarioLabPage() {
     activeScenario,
     started,
     stage,
-    autoPlay,
     role,
     selectScenario,
-    startScenario,
-    nextStep,
-    autoPlayScenario,
-    pause,
-    reset,
     setRole,
     latest,
     finding,
@@ -62,7 +47,6 @@ export default function ScenarioLabPage() {
     sampleCount,
     workOrder,
     createInspectionTask,
-    completeRepair,
     verifyRecovery,
     recoveryStatus,
   } = useAppState();
@@ -101,19 +85,14 @@ export default function ScenarioLabPage() {
     return () => controller.abort();
   }, [finding]);
 
-  const stageIndex = stageOrder.indexOf(stage);
-  const canAdvance =
-    started &&
-    activeScenario === "deterioration" &&
-    ((stage === "healthy" || stage === "early-changes" || stage === "warning-detected") ||
-      (stage === "repair" && workOrder?.status === "repair_complete"));
+  const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
   const canCreateTask =
     ["warning-detected", "maintenance-action"].includes(stage) &&
     finding.code === "PUMP_DETERIORATION" &&
     !workOrder;
   const isRecoveryReady = stage === "recovery-verification" && workOrder?.status === "repair_complete";
   const connectionStatus =
-    latest.linkMode === "disconnected" ? "Disconnected" : autoPlay ? "Auto play running" : "Simulation ready";
+    latest.linkMode === "disconnected" ? "Disconnected" : started ? "Simulation active" : "Simulation ready";
 
   return (
     <AppShell>
@@ -147,37 +126,30 @@ export default function ScenarioLabPage() {
               <option value="facility-manager">Facility manager</option>
               <option value="maintenance-technician">Maintenance technician</option>
             </select>
-            <Button size="sm" onClick={startScenario}>
-              <Play className="h-4 w-4" /> Start Scenario
-            </Button>
-            <Button size="sm" variant="outline" disabled={!canAdvance} onClick={nextStep}>
-              <SkipForward className="h-4 w-4" /> Next Step
-            </Button>
-            <Button size="sm" variant="outline" disabled={!started || autoPlay || stageIndex < 0 || stageIndex > 2} onClick={autoPlayScenario}>
-              Auto Play
-            </Button>
-            <Button size="sm" variant="outline" disabled={!autoPlay} onClick={pause}>
-              <Pause className="h-4 w-4" /> Pause
-            </Button>
-            <Button size="sm" variant="outline" onClick={reset}>
-              <RotateCcw className="h-4 w-4" /> Reset
-            </Button>
           </div>
         </div>
 
-        <div className="mb-4 grid gap-3 rounded-xl border border-border bg-card/60 p-4 md:grid-cols-[1fr_auto] md:items-center">
-          <div>
-            <div className="text-xs text-muted-foreground">Current scenario</div>
-            <div className="mt-1 font-semibold">
-              {scenarioLabels[started ? activeScenario as DemoScenario : selectedScenario]}
+        {/* Stage guidance banner */}
+        <div className="mb-4 rounded-xl border border-border bg-card/60 p-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+            <div>
+              <div className="text-xs text-muted-foreground">Current scenario</div>
+              <div className="mt-1 font-semibold">
+                {scenarioLabels[started ? activeScenario as DemoScenario : selectedScenario]}
+              </div>
+              <div className="mt-1 text-xs text-muted-foreground">{stageDescriptions[stage]}</div>
+              <div className="mt-2 text-xs font-medium text-foreground">
+                {guidance.shortMessage} — {guidance.nextAction}
+              </div>
             </div>
-            <div className="mt-1 text-xs text-muted-foreground">{stageDescriptions[stage]}</div>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="text-muted-foreground">Stage</span>
-            <span className="font-semibold">{stageIndex >= 0 ? `${stageIndex + 1} / 6` : "Scenario check"}</span>
-            <span className="text-muted-foreground">·</span>
-            <span>{sampleCount} sample points</span>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-muted-foreground">Stage</span>
+              <span className="font-semibold">
+                {guidance.stageIndex >= 0 ? `${guidance.stageIndex + 1} / ${guidance.totalStages}` : "Scenario check"}
+              </span>
+              <span className="text-muted-foreground">·</span>
+              <span>{sampleCount} sample points</span>
+            </div>
           </div>
         </div>
 
@@ -185,7 +157,7 @@ export default function ScenarioLabPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Repeatable scenarios</CardTitle>
-              <CardDescription>All readings and changes are illustrative, deterministic, and shared across screens.</CardDescription>
+              <CardDescription>Select a scenario, then use the demo controls above to start it.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
               {scenarios.map((scenario) => (
@@ -295,7 +267,7 @@ export default function ScenarioLabPage() {
 
             {stage === "repair" && workOrder?.status === "repair_complete" && (
               <div className="flex flex-wrap items-center gap-3 rounded-lg border border-sky-500/25 bg-sky-500/5 p-4 text-sm">
-                <span>Repair recorded. Advance one step to load the final verification sample.</span>
+                <span>Repair recorded. Use Next Event to load the final verification sample.</span>
               </div>
             )}
 

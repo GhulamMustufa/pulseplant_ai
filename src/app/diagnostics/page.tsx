@@ -7,13 +7,14 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useAppState } from "@/lib/app-state";
-import { simulationStageLabel, SimulationStage } from "@/lib/simulation";
+import { getStageGuidance, simulationStageLabel, SimulationStage } from "@/lib/simulation";
 
 export default function DiagnosticsPage() {
-  const { finding, recurrence, stage, workOrder, events, createInspectionTask } = useAppState();
+  const { finding, recurrence, stage, started, workOrder, recoveryStatus, events, createInspectionTask } = useAppState();
   const stagePath: SimulationStage[] = ["healthy", "early-changes", "warning-detected", "maintenance-action", "repair", "recovery-verification"];
   const currentStageIndex = stagePath.indexOf(stage);
   const canCreateTask = finding.code === "PUMP_DETERIORATION" && !workOrder;
+  const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
 
   return (
     <AppShell>
@@ -27,6 +28,16 @@ export default function DiagnosticsPage() {
             <BrainCircuit className="mr-1 h-3 w-3" /> What PulsePlant found · Human review needed
           </Badge>
           <Badge variant="secondary" className="mt-2">SIMULATED DATA · {simulationStageLabel(stage)}</Badge>
+        </div>
+
+        {/* Stage guidance banner */}
+        <div className="mb-4 rounded-lg border border-border bg-card/40 p-3 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="font-semibold text-foreground">{guidance.shortMessage}</span>
+            <span className="text-muted-foreground">·</span>
+            <span className="text-xs text-muted-foreground">Next: {guidance.nextAction}</span>
+          </div>
+          <div className="mt-1 text-xs leading-5 text-muted-foreground">{guidance.explanation}</div>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[1.35fr_0.65fr]">

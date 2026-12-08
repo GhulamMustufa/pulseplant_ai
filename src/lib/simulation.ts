@@ -349,3 +349,108 @@ export function simulationStageLabel(stage: SimulationStage): string {
   };
   return labels[stage];
 }
+
+export interface StageGuidance {
+  shortMessage: string;
+  explanation: string;
+  nextAction: string;
+  stageIndex: number;
+  totalStages: number;
+}
+
+const STAGE_ORDER: SimulationStage[] = [
+  "healthy",
+  "early-changes",
+  "warning-detected",
+  "maintenance-action",
+  "repair",
+  "recovery-verification",
+];
+
+export function getStageGuidance(
+  stage: SimulationStage,
+  started: boolean,
+  workOrderStatus?: string,
+  recoveryStatus?: "pending" | "met" | "not_met",
+): StageGuidance {
+  const stageIndex = STAGE_ORDER.indexOf(stage);
+  const totalStages = STAGE_ORDER.length;
+
+  if (!started) {
+    return {
+      shortMessage: "Pump operating normally.",
+      explanation: "The pump is running with baseline example readings. Start the demo to show how PulsePlant detects gradual deterioration.",
+      nextAction: "Start Demo",
+      stageIndex: -1,
+      totalStages,
+    };
+  }
+
+  if (stage === "scenario-result") {
+    return {
+      shortMessage: "Scenario result displayed.",
+      explanation: "This optional scenario shows a single deterministic result. Reset to return to the guided deterioration demo.",
+      nextAction: "Reset",
+      stageIndex: -1,
+      totalStages,
+    };
+  }
+
+  const guidance: Record<SimulationStage, { shortMessage: string; explanation: string; nextAction: string }> = {
+    healthy: {
+      shortMessage: "Pump operating normally.",
+      explanation: "Baseline readings are stable. Advance to the next stage to show early changes in temperature and vibration.",
+      nextAction: "Next Event",
+    },
+    "early-changes": {
+      shortMessage: "Temperature is increasing.",
+      explanation: "Readings have begun to rise slightly. No warning has been raised yet. Advance to trigger the deterioration detection.",
+      nextAction: "Next Event",
+    },
+    "warning-detected": {
+      shortMessage: "Unusual vibration detected.",
+      explanation: "Sustained vibration and power increases crossed the illustrative warning thresholds. Create an inspection task from this finding.",
+      nextAction: "Create Inspection Task",
+    },
+    "maintenance-action": {
+      shortMessage: "Inspection recommended.",
+      explanation: workOrderStatus === "assigned"
+        ? "An inspection task has been created. Switch to the Maintenance Tasks screen to schedule and complete the repair."
+        : workOrderStatus === "scheduled"
+          ? "The inspection is scheduled. Switch to maintenance-technician role to start the inspection."
+          : workOrderStatus === "in_progress"
+            ? "The technician is inspecting the pump. Complete the repair to record recovery readings."
+            : "Review the finding and create an inspection task. No work is approved automatically.",
+      nextAction: workOrderStatus === "in_progress" ? "Mark Repair Completed" : "Open Maintenance Tasks",
+    },
+    repair: {
+      shortMessage: "Repair completed.",
+      explanation: "A technician recorded a simulated repair. Readings are trending toward baseline. Advance to load the final verification sample.",
+      nextAction: "Next Event",
+    },
+    "recovery-verification": {
+      shortMessage: recoveryStatus === "met"
+        ? "Recovery verified."
+        : recoveryStatus === "not_met"
+          ? "Recovery not yet verified."
+          : "Recovery verification ready.",
+      explanation: recoveryStatus === "met"
+        ? "The latest readings meet the configured recovery criteria. The work order can be closed."
+        : recoveryStatus === "not_met"
+          ? "The latest readings do not meet the recovery criteria. The task remains open for further inspection."
+          : "Compare the latest readings with the recovery criteria. Check recovery to verify the repair.",
+      nextAction: recoveryStatus === "met" ? "Demo Complete" : "Verify Recovery",
+    },
+    "scenario-result": {
+      shortMessage: "Scenario result displayed.",
+      explanation: "This optional scenario shows a single deterministic result.",
+      nextAction: "Reset",
+    },
+  };
+
+  return {
+    ...guidance[stage],
+    stageIndex,
+    totalStages,
+  };
+}

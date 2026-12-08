@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   createInitialSimulationState,
+  getStageGuidance,
   simulationReducer,
   SimulationState,
 } from "../simulation";
@@ -165,5 +166,46 @@ describe("shared deterministic equipment simulation", () => {
     // Verify the finding's evidence references the same readings
     expect(state.finding.evidence.length).toBeGreaterThan(0);
     expect(state.finding.evidence.some((e) => e.includes("Vibration"))).toBe(true);
+  });
+});
+
+describe("stage guidance for presenters", () => {
+  it("returns a start prompt when the demo has not started", () => {
+    const guidance = getStageGuidance("healthy", false);
+    expect(guidance.shortMessage).toBe("Pump operating normally.");
+    expect(guidance.nextAction).toBe("Start Demo");
+    expect(guidance.stageIndex).toBe(-1);
+  });
+
+  it("returns next-event guidance for the healthy stage after starting", () => {
+    const guidance = getStageGuidance("healthy", true);
+    expect(guidance.nextAction).toBe("Next Event");
+    expect(guidance.stageIndex).toBe(0);
+    expect(guidance.totalStages).toBe(6);
+  });
+
+  it("returns inspection guidance when a warning is detected", () => {
+    const guidance = getStageGuidance("warning-detected", true);
+    expect(guidance.shortMessage).toBe("Unusual vibration detected.");
+    expect(guidance.nextAction).toBe("Create Inspection Task");
+    expect(guidance.stageIndex).toBe(2);
+  });
+
+  it("adapts maintenance-action guidance based on work-order status", () => {
+    const assigned = getStageGuidance("maintenance-action", true, "assigned");
+    expect(assigned.explanation).toContain("inspection task has been created");
+
+    const inProgress = getStageGuidance("maintenance-action", true, "in_progress");
+    expect(inProgress.nextAction).toBe("Mark Repair Completed");
+    expect(inProgress.explanation).toContain("Complete the repair");
+  });
+
+  it("returns recovery guidance for the final stage", () => {
+    const pending = getStageGuidance("recovery-verification", true, "repair_complete", "pending");
+    expect(pending.nextAction).toBe("Verify Recovery");
+
+    const met = getStageGuidance("recovery-verification", true, "verified_closed", "met");
+    expect(met.shortMessage).toBe("Recovery verified.");
+    expect(met.nextAction).toBe("Demo Complete");
   });
 });

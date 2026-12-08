@@ -6,6 +6,7 @@ import { Activity, BrainCircuit, Gauge, Radio, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { BrandLogo } from "@/components/BrandLogo";
+import { DemoControlBar } from "@/components/DemoControlBar";
 
 const navItems = [
   { href: "/dashboard", label: "Building Overview", icon: Gauge },
@@ -59,6 +60,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
+      <DemoControlBar />
       {children}
     </div>
   );

@@ -17,6 +17,14 @@
 - Auto Play does not create duplicate timers: pass
 - All screens show consistent shared data: pass
 
+## Stage Guidance Unit Results
+
+- Returns start prompt before demo begins: pass
+- Returns next-event guidance for healthy stage: pass
+- Returns inspection guidance when warning detected: pass
+- Adapts maintenance-action guidance based on work-order status: pass
+- Returns recovery guidance for final stage: pass
+
 ## Detection Unit Results
 
 - Healthy operation: pass
@@ -32,9 +40,9 @@
 ## Browser Journey Results
 
 - Guest enters a healthy, clearly simulated pump overview: pass
-- All five screens show seeded shared simulation data: pass
-- Six-stage deterioration journey updates every screen and verifies recovery: pass
-- Auto play advances, pauses cleanly, and reset restores shared healthy state: pass
+- All five screens show seeded shared simulation data with persistent demo bar: pass
+- Complete six-stage demo entirely from the dashboard without navigating away: pass
+- Auto play advances from the dashboard, pauses cleanly, and reset restores shared healthy state: pass
 - Optional scenarios preserve contextual and unknown-state handling: pass
 - Facility manager can reject a task created from a warning: pass
 - Mobile layout keeps the overview readable: pass
@@ -42,10 +50,11 @@
 
 ## Quality Gates
 
-- Vitest: 36 tests passed
+- Vitest: 41 tests passed (7 test files)
 - Production build: passed (0 TypeScript errors)
 - Playwright: 8 browser journeys passed
-- Semgrep: 0 findings across 47 source files
+- Semgrep: 0 findings across 48 source files
+- IDE diagnostics: 0 errors/warnings
 
 Run the following commands to refresh this report:
 
