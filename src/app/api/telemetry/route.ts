@@ -1,0 +1,58 @@
+import { NextRequest } from "next/server";
+import { generateScenarioReadings, ScenarioId } from "@/lib/scenarios";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(request: NextRequest) {
+  const scenario = request.nextUrl.searchParams.get("scenario") as ScenarioId | null;
+  const activeScenario: ScenarioId =
+    scenario && [
+      "healthy",
+      "heatwave",
+      "startup-spike",
+      "deterioration",
+      "sensor-disconnection",
+      "power-interruption",
+      "recovery",
+      "internet-disconnection",
+      "invalid-values",
+      "insufficient-history",
+    ].includes(scenario)
+      ? scenario
+      : "healthy";
+
+  const encoder = new TextEncoder();
+  let interval: ReturnType<typeof setInterval> | undefined;
+  let packetNumber = 184;
+
+  const stream = new ReadableStream({
+    start(controller) {
+      const sendPacket = () => {
+        packetNumber += 1;
+        const readings = generateScenarioReadings(activeScenario);
+        const data = JSON.stringify({
+          packetNumber,
+          timestamp: new Date().toISOString(),
+          source: "simulated",
+          linkMode: "simulated-5g",
+          reading: readings[readings.length - 1],
+        });
+        controller.enqueue(encoder.encode(`data: ${data}\n\n`));
+      };
+
+      sendPacket();
+      interval = setInterval(sendPacket, 2000);
+    },
+    cancel() {
+      if (interval) clearInterval(interval);
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+    },
+  });
+}
