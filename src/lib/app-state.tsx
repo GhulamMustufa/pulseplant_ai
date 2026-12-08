@@ -1,36 +1,45 @@
 "use client";
 
-import React, { createContext, useContext, useMemo, useState } from "react";
-import { DetectionFinding, TelemetryReading } from "./domain";
+import React, { createContext, useContext, useEffect, useMemo, useReducer } from "react";
+import { WorkOrder } from "./domain";
 import { detectPumpCondition } from "./detection";
-import { generateScenarioReadings, ScenarioId } from "./scenarios";
-import { isRecurringDeterioration, verifyRecovery } from "./maintenance";
+import {
+  createInitialSimulationState,
+  DemoScenario,
+  SimulationEvent,
+  SimulationStage,
+  SimulationState,
+  simulationReducer,
+} from "./simulation";
 
-export type DemoRole = "facility-manager" | "maintenance-technician";
-export type WorkOrderStatus =
-  | "open"
-  | "assigned"
-  | "scheduled"
-  | "in_progress"
-  | "repair_complete"
-  | "verified_closed"
-  | "rejected"
-  | "reopened";
+export type DemoRole = SimulationState["role"];
 
 interface AppState {
-  activeScenario: ScenarioId;
+  activeScenario: SimulationState["activeScenario"];
+  selectedScenario: DemoScenario;
+  stage: SimulationStage;
+  started: boolean;
+  autoPlay: boolean;
   role: DemoRole;
-  readings: TelemetryReading[];
-  latest: TelemetryReading;
-  finding: DetectionFinding;
+  readings: SimulationState["readings"];
+  latest: SimulationState["readings"][number];
+  finding: SimulationState["finding"];
   activeAlertCodes: string[];
-  workOrderStatus: WorkOrderStatus;
-  recoveryStatus: "pending" | "met" | "not_met";
+  workOrders: WorkOrder[];
+  workOrder: WorkOrder | undefined;
+  recoveryStatus: SimulationState["recoveryStatus"];
   recurrence: boolean;
-  connectivity: "connected" | "paused" | "disconnected";
-  setScenario: (scenario: ScenarioId) => void;
+  connectivity: SimulationState["connectivity"];
+  events: SimulationEvent[];
+  sampleCount: number;
+  healthTrend: Array<{ timestamp: string; score: number }>;
+  selectScenario: (scenario: DemoScenario) => void;
+  startScenario: () => void;
+  nextStep: () => void;
+  autoPlayScenario: () => void;
+  pause: () => void;
   setRole: (role: DemoRole) => void;
-  setConnectivity: (status: "connected" | "paused" | "disconnected") => void;
+  createInspectionTask: () => void;
   approveWorkOrder: () => void;
   rejectWorkOrder: () => void;
   startInspection: () => void;
@@ -42,81 +51,42 @@ interface AppState {
 const AppStateContext = createContext<AppState | null>(null);
 
 export function AppStateProvider({ children }: { children: React.ReactNode }) {
-  const [activeScenario, setActiveScenario] = useState<ScenarioId>("deterioration");
-  const [role, setRole] = useState<DemoRole>("facility-manager");
-  const [workOrderStatus, setWorkOrderStatus] = useState<WorkOrderStatus>("assigned");
-  const [recoveryStatus, setRecoveryStatus] = useState<"pending" | "met" | "not_met">("pending");
-  const [connectivity, setConnectivity] = useState<"connected" | "paused" | "disconnected">("connected");
-  const [recurrence, setRecurrence] = useState(false);
+  const [state, dispatch] = useReducer(simulationReducer, undefined, createInitialSimulationState);
 
-  const readings = useMemo(() => generateScenarioReadings(activeScenario), [activeScenario]);
-  const latest = readings[readings.length - 1];
-  const finding = useMemo(
-    () => detectPumpCondition(readings, Date.parse("2026-12-08T06:32:18Z")),
-    [readings],
-  );
+  useEffect(() => {
+    if (!state.autoPlay) return;
+    const timer = setInterval(() => dispatch({ type: "auto-tick" }), 2500);
+    return () => clearInterval(timer);
+  }, [state.autoPlay]);
 
-  const activeAlertCodes = useMemo(() => {
-    if (finding.healthStatus === "healthy" || finding.healthStatus === "unknown") return [];
-    return [finding.code];
-  }, [finding]);
-
-  const setScenario = (scenario: ScenarioId) => {
-    setActiveScenario(scenario);
-    setRecoveryStatus("pending");
-    if (scenario === "healthy" || scenario === "recovery") {
-      setWorkOrderStatus((status) => status === "verified_closed" ? "verified_closed" : status);
-    }
-    if (scenario === "deterioration" && workOrderStatus === "verified_closed") {
-      setRecurrence(isRecurringDeterioration(true, "PUMP_DETERIORATION"));
-      setWorkOrderStatus("reopened");
-    }
-  };
-
-  const approveWorkOrder = () => setWorkOrderStatus("scheduled");
-  const rejectWorkOrder = () => setWorkOrderStatus("rejected");
-  const startInspection = () => setWorkOrderStatus("in_progress");
-  const completeRepair = () => setWorkOrderStatus("repair_complete");
-  const verifyRepairRecovery = () => {
-    const before = latest;
-    const after = generateScenarioReadings("recovery").at(-1) ?? readings[readings.length - 1];
-    const result = verifyRecovery(before, after);
-    setRecoveryStatus(result);
-    if (result === "met") {
-      setWorkOrderStatus("verified_closed");
-      setRecurrence(false);
-    }
-  };
-
-  const reset = () => {
-    setActiveScenario("healthy");
-    setWorkOrderStatus("assigned");
-    setRecoveryStatus("pending");
-    setRecurrence(false);
-    setConnectivity("connected");
-  };
-
-  const value: AppState = {
-    activeScenario,
-    role,
-    readings,
-    latest,
-    finding,
-    activeAlertCodes,
-    workOrderStatus,
-    recoveryStatus,
-    recurrence,
-    connectivity,
-    setScenario,
-    setRole,
-    setConnectivity,
-    approveWorkOrder,
-    rejectWorkOrder,
-    startInspection,
-    completeRepair,
-    verifyRecovery: verifyRepairRecovery,
-    reset,
-  };
+  const value = useMemo<AppState>(() => {
+    const latest = state.readings[state.readings.length - 1];
+    return {
+      ...state,
+      latest,
+      healthTrend: state.readings.map((reading, index) => ({
+        timestamp: reading.timestamp,
+        score: detectPumpCondition(
+          state.readings.slice(0, index + 1),
+          Date.parse(reading.timestamp) + 60_000,
+        ).healthScore,
+      })),
+      workOrder: state.workOrders[state.workOrders.length - 1],
+      selectScenario: (scenario) => dispatch({ type: "select-scenario", scenario }),
+      startScenario: () => dispatch({ type: "start" }),
+      nextStep: () => dispatch({ type: "next-step" }),
+      autoPlayScenario: () => dispatch({ type: "auto-play" }),
+      pause: () => dispatch({ type: "pause" }),
+      setRole: (role) => dispatch({ type: "set-role", role }),
+      createInspectionTask: () => dispatch({ type: "create-inspection-task" }),
+      approveWorkOrder: () => dispatch({ type: "schedule-task" }),
+      rejectWorkOrder: () => dispatch({ type: "reject-task" }),
+      startInspection: () => dispatch({ type: "start-inspection" }),
+      completeRepair: () => dispatch({ type: "complete-repair" }),
+      verifyRecovery: () => dispatch({ type: "verify-recovery" }),
+      reset: () => dispatch({ type: "reset" }),
+    };
+  }, [state]);
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
 }

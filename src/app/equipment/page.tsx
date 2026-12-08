@@ -15,8 +15,10 @@ import {
 import { AppShell } from "@/components/AppShell";
 import { Badge } from "@/components/ui/Badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
-import { DEMO_EVENTS, PULSEPLANT_ASSET, PUMP_BASELINE } from "@/lib/demo-data";
+import { PULSEPLANT_ASSET, PUMP_BASELINE } from "@/lib/demo-data";
 import { useAppState } from "@/lib/app-state";
+import { simulationStageLabel } from "@/lib/simulation";
+import { scenarioLabels } from "@/lib/plain-language";
 
 function SensorChart({
   title,
@@ -55,7 +57,7 @@ function SensorChart({
 }
 
 export default function EquipmentPage() {
-  const { latest, finding, connectivity } = useAppState();
+  const { latest, finding, connectivity, events, stage, activeScenario } = useAppState();
 
   return (
     <AppShell>
@@ -63,6 +65,10 @@ export default function EquipmentPage() {
         <div className="mb-6">
           <div className="text-xs text-muted-foreground">{PULSEPLANT_ASSET.building}</div>
           <h1 className="mt-1 text-2xl font-bold tracking-tight">Pump Details</h1>
+          <div className="mt-2 flex flex-wrap gap-2 text-xs">
+            <Badge variant="secondary">SIMULATED DATA · Illustrative example readings</Badge>
+            <Badge variant="outline">{scenarioLabels[activeScenario as keyof typeof scenarioLabels] ?? activeScenario} · {simulationStageLabel(stage)}</Badge>
+          </div>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-4">
@@ -151,12 +157,12 @@ export default function EquipmentPage() {
               <CardTitle className="text-base">Event timeline</CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {DEMO_EVENTS.map((event) => (
-                <div key={`${event.time}-${event.title}`} className="grid grid-cols-[44px_1fr] gap-2 text-xs">
-                  <span className="font-mono text-muted-foreground">{event.time}</span>
-                  <div><div className="font-medium">{event.title}</div><div className="text-muted-foreground">{event.detail}</div></div>
+              {events.length ? events.slice(0, 6).map((event) => (
+                <div key={event.id} className="grid grid-cols-[44px_1fr] gap-2 text-xs">
+                  <span className="font-mono text-muted-foreground">{event.timestamp.slice(11, 16)}</span>
+                  <div className="font-medium">{event.message}</div>
                 </div>
-              ))}
+              )) : <div className="text-xs text-muted-foreground">Simulation events will appear here as the scenario advances.</div>}
             </CardContent>
           </Card>
         </div>

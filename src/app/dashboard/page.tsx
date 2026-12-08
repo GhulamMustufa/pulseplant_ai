@@ -1,22 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, AlertTriangle, ArrowRight, Gauge, Radio, Thermometer, Wrench, Waves } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, Gauge, Radio, Thermometer, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
-import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { AppShell } from "@/components/AppShell";
 import {
-  DEMO_EVENTS,
-  DEMO_MAINTENANCE,
   PULSEPLANT_ASSET,
+  PUMP_BASELINE,
 } from "@/lib/demo-data";
 import { useAppState } from "@/lib/app-state";
 import { getEquipmentStatus } from "@/lib/plain-language";
+import { simulationStageLabel } from "@/lib/simulation";
 
 export default function DashboardPage() {
-  const { latest, finding, activeAlertCodes, connectivity, readings } = useAppState();
+  const {
+    latest,
+    finding,
+    activeAlertCodes,
+    connectivity,
+    healthTrend,
+    workOrders,
+    events,
+    stage,
+    activeScenario,
+  } = useAppState();
   const equipmentStatus = getEquipmentStatus(finding);
   const hasSensorDataIssue = finding.code === "DATA_QUALITY" || finding.code === "INVALID_SENSOR_VALUES";
   const sensorConnection =
@@ -38,6 +47,10 @@ export default function DashboardPage() {
           </div>
           <div className="text-xs text-muted-foreground">
             {PULSEPLANT_ASSET.name} · {PULSEPLANT_ASSET.location} · Scenario reading {latest.timestamp.slice(11, 19)}
+          </div>
+          <div className="mt-2 flex gap-2">
+            <Badge variant="secondary">SIMULATED DATA</Badge>
+            <Badge variant="outline">{simulationStageLabel(stage)} · {activeScenario}</Badge>
           </div>
         </div>
 
@@ -86,9 +99,9 @@ export default function DashboardPage() {
             <CardContent>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 {[
-                  [Thermometer, "Temperature", `${latest.temperatureC?.toFixed(1) ?? "—"}°C`, "Baseline 38°C", "text-orange-500"],
-                  [Activity, "Vibration", `${latest.vibrationMmS?.toFixed(1) ?? "—"} mm/s`, "Baseline 2.4 mm/s", "text-amber-500"],
-                  [Gauge, "Power", `${latest.powerKw?.toFixed(1) ?? "—"} kW`, "Baseline 18.6 kW", "text-sky-500"],
+                  [Thermometer, "Temperature", `${latest.temperatureC?.toFixed(1) ?? "—"}°C`, `Example baseline ${PUMP_BASELINE.temperatureC}°C`, "text-orange-500"],
+                  [Activity, "Vibration", `${latest.vibrationMmS?.toFixed(1) ?? "—"} mm/s`, `Example baseline ${PUMP_BASELINE.vibrationMmS} mm/s`, "text-amber-500"],
+                  [Gauge, "Power", `${latest.powerKw?.toFixed(1) ?? "—"} kW`, `Example baseline ${PUMP_BASELINE.powerKw} kW`, "text-sky-500"],
                 ].map(([Icon, label, value, baseline, color]) => {
                   const ReadingIcon = Icon as typeof Thermometer;
                   return (
@@ -115,18 +128,18 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <div className="flex h-36 items-end gap-3 border-b border-border">
-                {[94, 92, 88, 84, 81, 78].map((score, index) => (
-                  <div key={score} className="flex h-full flex-1 items-end justify-center">
+                {healthTrend.map(({ score, timestamp }, index) => (
+                  <div key={timestamp} className="flex h-full flex-1 items-end justify-center">
                     <div
-                      className={`w-full max-w-12 rounded-t-md ${index === 5 ? "bg-amber-500" : "bg-emerald-500/50"}`}
-                      style={{ height: `${score}%` }}
-                      title={`${readings[index]?.timestamp.slice(11, 16) ?? "—"}: ${score}`}
+                      className={`w-full max-w-12 rounded-t-md ${score < 80 ? "bg-amber-500" : "bg-emerald-500/50"}`}
+                      style={{ height: `${Math.max(score, 4)}%` }}
+                      title={`${timestamp.slice(11, 16)}: ${score}`}
                     />
                   </div>
                 ))}
               </div>
               <div className="mt-2 flex justify-between text-[10px] text-muted-foreground">
-                {readings.map((reading) => <span key={reading.timestamp}>{reading.timestamp.slice(11, 16)}</span>)}
+                {healthTrend.map((reading) => <span key={reading.timestamp}>{reading.timestamp.slice(11, 16)}</span>)}
               </div>
             </CardContent>
           </Card>
@@ -169,21 +182,25 @@ export default function DashboardPage() {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              {DEMO_MAINTENANCE.map((task) => (
+              {workOrders.length > 0 ? workOrders.map((task) => (
                 <div key={task.id} className="flex flex-col gap-3 rounded-lg border border-border p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-mono text-muted-foreground">{task.id}</span>
-                      <Badge variant="warning" className="text-[9px]">{task.priority}</Badge>
+                      <Badge variant="warning" className="text-[9px]">{task.priority} priority</Badge>
                     </div>
                     <div className="mt-1 text-sm font-semibold">{task.title}</div>
-                    <div className="mt-1 text-xs text-muted-foreground">{task.assignee} · {task.window}</div>
+                    <div className="mt-1 text-xs text-muted-foreground">{task.assignee ?? "Unassigned"} · {task.scheduledWindow ?? "No window scheduled"}</div>
                   </div>
                   <Link href="/maintenance">
-                    <Button variant="outline" size="sm">View work order</Button>
+                    <Button variant="outline" size="sm">View task · {task.status.replaceAll("_", " ")}</Button>
                   </Link>
                 </div>
-              ))}
+              )) : (
+                <div className="rounded-lg border border-border p-4 text-xs text-muted-foreground">
+                  No inspection task has been created. Tasks are created from an active finding after human review.
+                </div>
+              )}
             </CardContent>
           </Card>
 
@@ -193,15 +210,12 @@ export default function DashboardPage() {
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
-                {DEMO_EVENTS.map((event) => (
-                  <div key={`${event.time}-${event.title}`} className="grid grid-cols-[48px_1fr] gap-3 text-xs">
-                    <span className="font-mono text-muted-foreground">{event.time}</span>
-                    <div>
-                      <div className="font-medium">{event.title}</div>
-                      <div className="text-muted-foreground">{event.detail}</div>
-                    </div>
+                {events.length ? events.slice(0, 5).map((event) => (
+                  <div key={event.id} className="grid grid-cols-[48px_1fr] gap-3 text-xs">
+                    <span className="font-mono text-muted-foreground">{event.timestamp.slice(11, 16)}</span>
+                    <div className="font-medium">{event.message}</div>
                   </div>
-                ))}
+                )) : <div className="text-xs text-muted-foreground">Simulation events will appear here as the scenario advances.</div>}
               </div>
             </CardContent>
           </Card>

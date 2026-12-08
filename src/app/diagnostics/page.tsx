@@ -7,9 +7,13 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { useAppState } from "@/lib/app-state";
+import { simulationStageLabel, SimulationStage } from "@/lib/simulation";
 
 export default function DiagnosticsPage() {
-  const { finding, recurrence } = useAppState();
+  const { finding, recurrence, stage, workOrder, events, createInspectionTask } = useAppState();
+  const stagePath: SimulationStage[] = ["healthy", "early-changes", "warning-detected", "maintenance-action", "repair", "recovery-verification"];
+  const currentStageIndex = stagePath.indexOf(stage);
+  const canCreateTask = finding.code === "PUMP_DETERIORATION" && !workOrder;
 
   return (
     <AppShell>
@@ -22,6 +26,7 @@ export default function DiagnosticsPage() {
           <Badge variant="secondary">
             <BrainCircuit className="mr-1 h-3 w-3" /> What PulsePlant found · Human review needed
           </Badge>
+          <Badge variant="secondary" className="mt-2">SIMULATED DATA · {simulationStageLabel(stage)}</Badge>
         </div>
 
         <div className="grid gap-4 lg:grid-cols-[1.35fr_0.65fr]">
@@ -36,7 +41,7 @@ export default function DiagnosticsPage() {
                   <CardDescription className="mt-2">This finding is based on the readings shown below.</CardDescription>
                   {recurrence && <Badge variant="destructive" className="mt-3">Recurring deterioration</Badge>}
                 </div>
-                <AlertTriangle className="h-8 w-8 text-amber-500" />
+                <AlertTriangle className={`h-8 w-8 ${finding.healthStatus === "healthy" ? "text-emerald-500" : "text-amber-500"}`} />
               </div>
             </CardHeader>
             <CardContent>
@@ -71,7 +76,7 @@ export default function DiagnosticsPage() {
                 <CardTitle className="text-2xl">{finding.healthStatus === "unknown" ? "Unknown" : finding.severity === "critical" ? "Urgent" : "Needs attention"}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
-                <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full w-[78%] rounded-full bg-amber-500" /></div>
+                <div className="h-2 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${finding.healthStatus === "healthy" ? "bg-emerald-500" : finding.healthStatus === "unknown" ? "bg-muted-foreground" : "bg-amber-500"}`} style={{ width: `${finding.healthScore}%` }} /></div>
                 <div className="flex justify-between text-xs"><span className="text-muted-foreground">Uncertainty</span><span className="font-medium">{finding.uncertainty}</span></div>
                 <div className="rounded-lg border border-border p-3 text-xs text-muted-foreground">
                   {finding.illustrativeRiskWindow}
@@ -102,13 +107,17 @@ export default function DiagnosticsPage() {
             </CardHeader>
             <CardContent className="text-sm">
               <p>{finding.recommendedAction}</p>
-              {finding.code === "PUMP_DETERIORATION" && (
+              {canCreateTask ? (
+                <Button size="sm" className="mt-4" onClick={createInspectionTask}>
+                  <Wrench className="h-4 w-4" /> Create Inspection Task
+                </Button>
+              ) : workOrder ? (
                 <Link href="/maintenance" className="mt-4 inline-block">
                   <Button size="sm" variant="outline">
-                    <Wrench className="h-4 w-4" /> Open maintenance <ArrowRight className="h-3 w-3" />
+                    <Wrench className="h-4 w-4" /> Open task · {workOrder.status.replaceAll("_", " ")} <ArrowRight className="h-3 w-3" />
                   </Button>
                 </Link>
-              )}
+              ) : <div className="mt-4 text-xs text-muted-foreground">A task can be created from a sustained warning after it is detected.</div>}
             </CardContent>
           </Card>
           <Card>
@@ -117,21 +126,35 @@ export default function DiagnosticsPage() {
             </CardHeader>
             <CardContent>
               <div className="flex items-center gap-2">
-                {["Baseline", "Change", "Sustained", "Inspection"].map((stage, index) => (
-                  <div key={stage} className="flex flex-1 items-center">
+                {["Baseline", "Change", "Warning", "Task", "Repair", "Verify"].map((label, index) => (
+                  <div key={label} className="flex flex-1 items-center">
                     <div className={`flex h-7 w-7 items-center justify-center rounded-full text-[10px] font-bold ${
-                      index < 3 ? "bg-amber-500 text-black" : "border border-border text-muted-foreground"
+                      index <= currentStageIndex ? "bg-amber-500 text-black" : "border border-border text-muted-foreground"
                     }`}>{index + 1}</div>
-                    {index < 3 && <div className="h-px flex-1 bg-amber-500/50" />}
+                    {index < 5 && <div className={`h-px flex-1 ${index < currentStageIndex ? "bg-amber-500/50" : "bg-border"}`} />}
                   </div>
                 ))}
               </div>
-              <div className="mt-2 grid grid-cols-4 text-[9px] text-muted-foreground">
-                <span>Baseline</span><span>Change</span><span>Sustained</span><span>Action</span>
+              <div className="mt-2 grid grid-cols-6 text-[9px] text-muted-foreground">
+                {["Baseline", "Change", "Warning", "Task", "Repair", "Verify"].map((label) => <span key={label}>{label}</span>)}
               </div>
             </CardContent>
           </Card>
         </div>
+        <Card className="mt-4">
+          <CardHeader>
+            <CardTitle className="text-base">Shared simulation event history</CardTitle>
+            <CardDescription>Events are recorded from the same state used by the other screens.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {events.length ? events.slice(0, 5).map((event) => (
+              <div key={event.id} className="grid grid-cols-[48px_1fr] gap-3 text-xs">
+                <span className="font-mono text-muted-foreground">{event.timestamp.slice(11, 16)}</span>
+                <span>{event.message}</span>
+              </div>
+            )) : <div className="text-xs text-muted-foreground">Start the simulation to build a shared event history.</div>}
+          </CardContent>
+        </Card>
       </main>
     </AppShell>
   );

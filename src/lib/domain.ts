@@ -41,10 +41,12 @@ export const workOrderSchema = z.object({
   title: z.string(),
   priority: z.enum(["low", "medium", "high"]),
   status: z.enum(["open", "assigned", "scheduled", "in_progress", "repair_complete", "verified_closed", "rejected", "reopened"]),
+  findingCode: z.string().optional(),
+  findingEvidence: z.array(z.string()).optional(),
   assignee: z.string().optional(),
   scheduledWindow: z.string().optional(),
-  beforeReadings: telemetryReadingSchema.partial(),
-  afterReadings: telemetryReadingSchema.partial().optional(),
+  beforeReadings: telemetryReadingSchema,
+  afterReadings: telemetryReadingSchema.optional(),
   recoveryStatus: z.enum(["pending", "met", "not_met"]),
 });
 export type WorkOrder = z.infer<typeof workOrderSchema>;
