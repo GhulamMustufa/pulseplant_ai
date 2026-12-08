@@ -29,8 +29,8 @@ Open http://localhost:3000.
 
 ```bash
 npm run test
+npm run test:e2e
 npm run build
-npx playwright test
 npm run test:security
 ```
 

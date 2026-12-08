@@ -33,7 +33,7 @@ When working in this repository, the agent must sequentially assume these 4 dist
 * **Checklist:**
   1. **Zero Secret Leaks:** Verify no API keys, private keys, or `.env` secrets are hardcoded in source control. Run `semgrep`.
   2. **Zero TypeScript Errors:** Run `npm run build` to confirm zero compilation or lint errors.
-  3. **Headless Browser Pass:** Run `npx playwright test` to prove that real user journeys complete with zero uncaught console exceptions.
+  3. **Headless Browser Pass:** Run `npm run test:e2e` to prove that real user journeys complete with zero uncaught console exceptions.
 
 ---
 

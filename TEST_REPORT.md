@@ -27,17 +27,16 @@
 
 ## Quality Gates
 
-- Vitest: 23 tests passed
+- Vitest: 24 tests passed
 - Production build: passed
-- Playwright: 8 browser journeys passed
-- Semgrep: 0 findings across 43/44 source files
-- UX Playwright: 8 browser journeys including mobile layout
+- Playwright: 10 browser journeys passed
+- Semgrep: 0 findings across 46 source files
 
 Run the following commands to refresh this report:
 
 ```bash
 npm run test
+npm run test:e2e
 npm run build
-npx playwright test
 npm run test:security
 ```
