@@ -93,12 +93,12 @@ export function DemoControlBar() {
           )}
           {started && streaming && (
             <Button size="sm" variant="outline" onClick={pauseStream}>
-              <Pause className="h-3.5 w-3.5" /> Pause Stream
+              <Pause className="h-3.5 w-3.5" /> Pause
             </Button>
           )}
           {started && !streaming && stage === "streaming" && (
             <Button size="sm" variant="outline" onClick={resumeStream}>
-              <Play className="h-3.5 w-3.5" /> Resume Stream
+              <Play className="h-3.5 w-3.5" /> Resume
             </Button>
           )}
           {started && (

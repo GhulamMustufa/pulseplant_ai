@@ -1,19 +1,19 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, AlertTriangle, ArrowRight, Brain, ChevronRight, Gauge, Radio, Sparkles, Thermometer, TrendingUp, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, Brain, ChevronRight, Gauge, Pause, Play, Radio, Sparkles, Thermometer, TrendingUp, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { AppShell } from "@/components/AppShell";
-import {
-  PULSEPLANT_ASSET,
-  PUMP_BASELINE,
-} from "@/lib/demo-data";
+import { HealthGauge } from "@/components/dashboard/HealthGauge";
+import { ReadingTile } from "@/components/dashboard/ReadingTile";
+import { ReasoningPipeline } from "@/components/dashboard/ReasoningPipeline";
+import { ForecastSparkline } from "@/components/dashboard/ForecastSparkline";
+import { PULSEPLANT_ASSET, PUMP_BASELINE } from "@/lib/demo-data";
 import { useAppState } from "@/lib/app-state";
-import { getEquipmentStatus } from "@/lib/plain-language";
 import { getStageGuidance, simulationStageLabel } from "@/lib/simulation";
-import { buildReasoningTrace, buildTrendForecast, getTopForecast } from "@/lib/reasoning";
+import { buildReasoningTrace, buildTrendForecast } from "@/lib/reasoning";
 
 export default function DashboardPage() {
   const {
@@ -21,18 +21,13 @@ export default function DashboardPage() {
     finding,
     findingChanged,
     activeAlertCodes,
-    connectivity,
-    healthTrend,
-    workOrders,
-    workOrder,
-    events,
     stage,
     activeScenario,
     started,
     streaming,
     recoveryStatus,
     readings,
-    deteriorationCycle,
+    workOrder,
     aiNarrative,
     startScenario,
     pauseStream,
@@ -41,136 +36,259 @@ export default function DashboardPage() {
     reset,
   } = useAppState();
 
-  const equipmentStatus = getEquipmentStatus(finding);
   const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
   const reasoningTrace = buildReasoningTrace(readings, finding);
   const forecasts = buildTrendForecast(readings);
-  const topForecast = getTopForecast(forecasts);
-
-  const hasSensorDataIssue = finding.code === "DATA_QUALITY" || finding.code === "INVALID_SENSOR_VALUES";
-  const sensorConnection =
-    latest.linkMode === "disconnected" || connectivity === "disconnected"
-      ? "Disconnected"
-      : hasSensorDataIssue
-        ? "Sensor data issue"
-        : connectivity === "paused"
-          ? "Paused"
-          : "Connected";
 
   const canCreateTask =
     stage === "warning-paused" &&
     finding.code === "PUMP_DETERIORATION" &&
     !workOrder;
 
-  const conditionColor =
-    finding.healthStatus === "healthy"
-      ? "bg-emerald-500"
-      : finding.healthStatus === "unknown"
-        ? "bg-muted-foreground"
-        : finding.severity === "critical"
-          ? "bg-rose-500"
-          : "bg-amber-500";
-
-  const conditionTextColor =
-    finding.healthStatus === "healthy"
-      ? "text-emerald-500"
-      : finding.healthStatus === "unknown"
-        ? "text-muted-foreground"
-        : finding.severity === "critical"
-          ? "text-rose-500"
-          : "text-amber-500";
-
-  const stepStatusColor: Record<string, string> = {
-    pass: "text-emerald-500",
-    info: "text-sky-500",
-    warn: "text-amber-500",
-    reject: "text-rose-500",
-  };
-
-  const stepDotColor: Record<string, string> = {
-    pass: "bg-emerald-500",
-    info: "bg-sky-500",
-    warn: "bg-amber-500",
-    reject: "bg-rose-500",
-  };
+  const isAlert = stage === "warning-paused" || stage === "repair-pending";
+  const isComplete = stage === "demo-complete";
 
   return (
     <AppShell>
-      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-        <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-          <div>
-            <div className="text-xs text-muted-foreground">{PULSEPLANT_ASSET.building}</div>
-            <h1 className="mt-1 text-2xl font-bold tracking-tight">Building Overview</h1>
-            <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-              {PULSEPLANT_ASSET.name} · {PULSEPLANT_ASSET.location}
-              {streaming && (
-                <span className="flex items-center gap-1 text-sky-500">
-                  <Radio className="h-3 w-3 animate-pulse" /> Live data streaming
-                </span>
-              )}
-            </div>
+      <main className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
+        {/* Compact header */}
+        <div className="mb-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-bold tracking-tight">{PULSEPLANT_ASSET.building}</h1>
+            {streaming && (
+              <span className="flex items-center gap-1 text-[10px] text-sky-500">
+                <Radio className="h-3 w-3 animate-pulse" /> streaming
+              </span>
+            )}
           </div>
-          <div className="mt-2 flex gap-2">
-            <Badge variant="secondary">SIMULATED DATA</Badge>
-            <Badge variant="outline">{simulationStageLabel(stage)} · {activeScenario}</Badge>
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary" className="text-[9px]">SIMULATED</Badge>
+            <Badge variant={isAlert ? "warning" : isComplete ? "success" : "outline"} className="text-[9px]">
+              {simulationStageLabel(stage)}
+            </Badge>
           </div>
         </div>
 
-        {/* AI Intelligence Panel — the centrepiece */}
-        <Card className={`mb-4 ${!started ? "border-emerald-500/25" : stage === "warning-paused" || stage === "repair-pending" ? "border-amber-500/25" : stage === "demo-complete" ? "border-emerald-500/25" : "border-sky-500/25"}`}>
-          <CardContent className="p-4">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-              <div className="flex items-start gap-3">
-                <div className={`mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${conditionColor}/15`}>
-                  <Brain className={`h-5 w-5 ${conditionTextColor}`} />
+        {/* ═══════════════════════════════════════════════════
+            ZONE 1 + ZONE 2 side by side on desktop
+            Zone 1: The Pump (gauge + readings)
+            Zone 2: The AI Brain (reasoning pipeline + forecast)
+            ═══════════════════════════════════════════════════ */}
+        <div className="grid gap-4 lg:grid-cols-[0.85fr_1.15fr]">
+
+          {/* ─── ZONE 1: THE PUMP ─── */}
+          <div className="space-y-4">
+            {/* Gauge card */}
+            <Card className="flex flex-col items-center pb-6">
+              <CardHeader className="w-full">
+                <div className="flex items-center justify-between">
+                  <CardDescription className="text-xs">{PULSEPLANT_ASSET.name}</CardDescription>
+                  <Badge variant={finding.healthStatus === "healthy" ? "success" : finding.healthStatus === "unknown" ? "secondary" : "warning"} className="text-[8px]">
+                    {finding.healthStatus}
+                  </Badge>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <span className={`text-sm font-semibold ${conditionTextColor}`}>
-                      {guidance.shortMessage}
+              </CardHeader>
+              <CardContent className="flex flex-col items-center">
+                <HealthGauge
+                  score={finding.healthScore}
+                  status={finding.healthStatus}
+                  streaming={streaming}
+                />
+                <div className="mt-3 text-center text-xs text-muted-foreground">
+                  {latest.pumpState === "stopped" ? "Stopped" : latest.pumpState === "starting" ? "Starting" : "Running"}
+                  {latest.linkMode === "disconnected" && " · Disconnected"}
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Live reading tiles */}
+            <div className="grid grid-cols-3 gap-3">
+              <ReadingTile
+                label="Temp"
+                value={latest.temperatureC}
+                unit="°C"
+                baseline={PUMP_BASELINE.temperatureC}
+                warningThreshold={38.5}
+                icon={<Thermometer className="h-4 w-4" />}
+                iconColor="text-orange-500"
+                streaming={streaming}
+              />
+              <ReadingTile
+                label="Vibration"
+                value={latest.vibrationMmS}
+                unit="mm/s"
+                baseline={PUMP_BASELINE.vibrationMmS}
+                warningThreshold={3.0}
+                icon={<Activity className="h-4 w-4" />}
+                iconColor="text-amber-500"
+                streaming={streaming}
+              />
+              <ReadingTile
+                label="Power"
+                value={latest.powerKw}
+                unit="kW"
+                baseline={PUMP_BASELINE.powerKw}
+                warningThreshold={19.0}
+                icon={<Gauge className="h-4 w-4" />}
+                iconColor="text-sky-500"
+                streaming={streaming}
+              />
+            </div>
+          </div>
+
+          {/* ─── ZONE 2: THE AI BRAIN ─── */}
+          <div className="space-y-4">
+            {/* Reasoning pipeline — the intelligence made visible */}
+            <Card className={isAlert ? "border-amber-500/20" : isComplete ? "border-emerald-500/20" : "border-sky-500/15"}>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <CardTitle className="flex items-center gap-2 text-sm">
+                    <Brain className="h-4 w-4 text-sky-500" /> Detection Engine
+                  </CardTitle>
+                  {streaming && (
+                    <span className="flex items-center gap-1 text-[9px] text-sky-500">
+                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" /> evaluating
                     </span>
-                    {findingChanged && (
-                      <span className="flex items-center gap-1 text-[10px] text-sky-500">
-                        <Sparkles className="h-3 w-3" /> New finding
-                      </span>
+                  )}
+                  {findingChanged && (
+                    <span className="flex items-center gap-1 text-[9px] text-violet-500">
+                      <Sparkles className="h-3 w-3" /> new finding
+                    </span>
+                  )}
+                </div>
+              </CardHeader>
+              <CardContent>
+                <ReasoningPipeline
+                  steps={reasoningTrace.steps}
+                  conclusion={reasoningTrace.conclusion}
+                  streaming={streaming}
+                />
+              </CardContent>
+            </Card>
+
+            {/* AI explanation — compact, only shows when there's something to say */}
+            {started && aiNarrative.status !== "idle" && (
+              <Card>
+                <CardContent className="flex items-start gap-3 p-4">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-violet-500/12">
+                    <Sparkles className="h-4 w-4 text-violet-500" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    {aiNarrative.status === "fetching" && (
+                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-500" /> AI analysing...
+                      </div>
+                    )}
+                    {aiNarrative.status === "live" && aiNarrative.explanation && (
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="success" className="text-[8px]">AI</Badge>
+                          <span className="text-xs text-muted-foreground">{aiNarrative.explanation.likelyCause}</span>
+                        </div>
+                        <p className="mt-1 text-xs leading-5 text-foreground">{aiNarrative.explanation.summary}</p>
+                      </div>
+                    )}
+                    {aiNarrative.status === "fallback" && (
+                      <div>
+                        <Badge variant="secondary" className="text-[8px]">Engine</Badge>
+                        <p className="mt-1 text-xs leading-5 text-muted-foreground">{finding.likelyCause}</p>
+                      </div>
                     )}
                   </div>
-                  <div className="mt-1 text-xs leading-5 text-muted-foreground">
-                    {guidance.explanation}
+                </CardContent>
+              </Card>
+            )}
+
+            {/* Predictive forecast sparklines */}
+            {started && forecasts.length > 0 && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2 text-sm">
+                    <TrendingUp className="h-4 w-4 text-sky-500" /> Forecast
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <ForecastSparkline forecasts={forecasts} />
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+
+        {/* ═══════════════════════════════════════════════════
+            ZONE 3: THE ACTION — single context-aware card
+            ═══════════════════════════════════════════════════ */}
+        <Card
+          className={`mt-4 ${
+            !started ? "border-emerald-500/20"
+            : isAlert ? "border-amber-500/30"
+            : isComplete ? "border-emerald-500/30"
+            : "border-sky-500/20"
+          }`}
+        >
+          <CardContent className="p-4">
+            <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
+              {/* Status text — minimal */}
+              <div className="flex items-center gap-3">
+                <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${
+                  !started || isComplete ? "bg-emerald-500/12"
+                  : isAlert ? "bg-amber-500/12"
+                  : "bg-sky-500/12"
+                }`}>
+                  {!started || isComplete ? (
+                    <span className="text-lg text-emerald-500">✓</span>
+                  ) : isAlert ? (
+                    <AlertTriangle className="h-5 w-5 text-amber-500" />
+                  ) : streaming ? (
+                    <Radio className="h-5 w-5 text-sky-500 animate-pulse" />
+                  ) : (
+                    <Brain className="h-5 w-5 text-sky-500" />
+                  )}
+                </div>
+                <div>
+                  <div className={`text-sm font-semibold ${
+                    isAlert ? "text-amber-500" : isComplete ? "text-emerald-500" : "text-foreground"
+                  }`}>
+                    {guidance.shortMessage}
                   </div>
-                  <div className="mt-2 flex flex-wrap items-center gap-2 text-[10px] text-muted-foreground">
-                    <span className="font-medium">Next:</span>
-                    <Badge variant={stage === "warning-paused" || stage === "repair-pending" ? "warning" : "secondary"} className="text-[9px]">
-                      {guidance.nextAction}
-                    </Badge>
+                  <div className="text-[11px] text-muted-foreground">
+                    {guidance.nextAction}
                   </div>
                 </div>
               </div>
 
-              {/* Minimal controls — Start / Pause / Reset only */}
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {/* Action buttons — one prominent CTA */}
+              <div className="flex items-center gap-2">
                 {!started && (
-                  <Button size="sm" onClick={startScenario}>
-                    Start Demo
+                  <Button size="lg" onClick={startScenario} className="bg-emerald-600 from-emerald-600 to-teal-600">
+                    <Play className="h-4 w-4" /> Start Demo
                   </Button>
                 )}
                 {started && streaming && (
-                  <Button size="sm" variant="outline" onClick={pauseStream}>
-                    Pause Stream
+                  <Button size="md" variant="outline" onClick={pauseStream}>
+                    <Pause className="h-4 w-4" /> Pause
                   </Button>
                 )}
                 {started && !streaming && stage === "streaming" && (
-                  <Button size="sm" variant="outline" onClick={resumeStream}>
-                    Resume Stream
+                  <Button size="md" variant="outline" onClick={resumeStream}>
+                    <Play className="h-4 w-4" /> Resume
                   </Button>
                 )}
                 {canCreateTask && (
-                  <Button size="sm" onClick={createInspectionTask}>
-                    <Wrench className="h-3.5 w-3.5" /> Create Inspection Task
+                  <Button size="lg" onClick={createInspectionTask} className="bg-amber-600 from-amber-600 to-orange-600">
+                    <Wrench className="h-4 w-4" /> Create Task
                   </Button>
                 )}
+                {workOrder && (
+                  <Link href="/maintenance">
+                    <Button size="md" variant="outline">
+                      <Wrench className="h-4 w-4" /> {workOrder.id}
+                      <ChevronRight className="h-3 w-3" />
+                    </Button>
+                  </Link>
+                )}
                 {started && (
-                  <Button size="sm" variant="ghost" onClick={reset}>
+                  <Button size="md" variant="ghost" onClick={reset}>
                     Reset
                   </Button>
                 )}
@@ -179,315 +297,30 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
-        <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
-          {/* Left column: Readings + condition */}
-          <div className="space-y-4">
-            {/* Pump condition card */}
-            <Link href="/diagnostics" className="group">
-              <Card className="h-full border-amber-500/25 transition group-hover:border-emerald-500/30">
-                <CardHeader>
-                  <CardDescription>Pump condition</CardDescription>
-                  <div className="flex items-end justify-between">
-                    <CardTitle className="text-5xl">{finding.healthStatus === "unknown" ? "—" : finding.healthScore}</CardTitle>
-                    <Badge variant={equipmentStatus.variant}>
-                      {equipmentStatus.label}
-                    </Badge>
+        {/* ─── Quick links to detail screens ─── */}
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { href: "/equipment", icon: Activity, label: "Charts", sub: "Sensor history" },
+            { href: "/diagnostics", icon: Brain, label: "Finding", sub: finding.title },
+            { href: "/maintenance", icon: Wrench, label: "Tasks", sub: workOrder ? workOrder.id : "None" },
+            { href: "/scenario-lab", icon: Radio, label: "Monitor", sub: activeScenario },
+          ].map((link) => {
+            const Icon = link.icon;
+            return (
+              <Link key={link.href} href={link.href}>
+                <Card className="group flex items-center gap-3 p-3 transition hover:border-emerald-500/30">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/50">
+                    <Icon className="h-4 w-4 text-muted-foreground" />
                   </div>
-                </CardHeader>
-                <CardContent>
-                  <div className="h-2 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className={`h-full rounded-full transition-all duration-700 ${conditionColor}`}
-                      style={{ width: `${finding.healthStatus === "unknown" ? 20 : finding.healthScore}%` }}
-                    />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-xs font-semibold">{link.label}</div>
+                    <div className="truncate text-[10px] text-muted-foreground">{link.sub}</div>
                   </div>
-                  <div className="mt-3 text-xs text-muted-foreground">{equipmentStatus.detail}</div>
-                  <div className="mt-4 flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Equipment</span>
-                    <span className="font-medium">{latest.pumpState === "stopped" ? "Stopped" : latest.pumpState === "starting" ? "Starting" : "Running"}</span>
-                  </div>
-                  <div className="mt-2 flex items-center justify-between text-xs">
-                    <span className="text-muted-foreground">Sensor link</span>
-                    <span className={`flex items-center gap-1.5 font-medium ${sensorConnection === "Disconnected" || sensorConnection === "Sensor data issue" ? "text-rose-500" : sensorConnection === "Paused" ? "text-muted-foreground" : "text-emerald-500"}`}>
-                      <Radio className="h-3 w-3" /> {sensorConnection}
-                    </span>
-                  </div>
-                  <div className="mt-3 flex items-center gap-1 text-xs text-emerald-500 opacity-0 transition group-hover:opacity-100">
-                    View finding details <ArrowRight className="h-3 w-3" />
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-
-            {/* Current readings — live values */}
-            <Link href="/equipment" className="group">
-              <Card className="transition group-hover:border-emerald-500/30">
-                <CardHeader>
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-base">Live readings</CardTitle>
-                    {streaming && (
-                      <span className="flex items-center gap-1 text-[10px] text-sky-500">
-                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" /> updating
-                      </span>
-                    )}
-                  </div>
-                  <CardDescription>Latest simulated sensor values</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                    {[
-                      [Thermometer, "Temperature", `${latest.temperatureC?.toFixed(1) ?? "—"}°C`, `Baseline ${PUMP_BASELINE.temperatureC}°C`, "text-orange-500"],
-                      [Activity, "Vibration", `${latest.vibrationMmS?.toFixed(1) ?? "—"} mm/s`, `Baseline ${PUMP_BASELINE.vibrationMmS} mm/s`, "text-amber-500"],
-                      [Gauge, "Power", `${latest.powerKw?.toFixed(1) ?? "—"} kW`, `Baseline ${PUMP_BASELINE.powerKw} kW`, "text-sky-500"],
-                    ].map(([Icon, label, value, baseline, color]) => {
-                      const ReadingIcon = Icon as typeof Thermometer;
-                      return (
-                        <div key={label as string} className="rounded-lg border border-border bg-background/30 p-4">
-                          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                            <ReadingIcon className={`h-4 w-4 ${color}`} />
-                            {label as string}
-                          </div>
-                          <div className="mt-2 text-xl font-bold tabular-nums transition-all">{value as string}</div>
-                          <div className="mt-1 text-[10px] text-muted-foreground">{baseline as string}</div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </CardContent>
-              </Card>
-            </Link>
-
-            {/* Predictive forecast */}
-            {started && topForecast && (
-              <Card className="border-sky-500/20">
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <TrendingUp className="h-4 w-4 text-sky-500" /> Predictive forecast
-                  </CardTitle>
-                  <CardDescription>Trend projection from recent readings</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="space-y-2">
-                    {forecasts.map((f) => (
-                      <div key={f.metric} className="flex items-center justify-between rounded-md border border-border px-3 py-2 text-xs">
-                        <span className="capitalize text-muted-foreground">{f.metric}</span>
-                        <span className={`font-medium ${f.cyclesToThreshold !== null ? "text-amber-500" : f.current > f.threshold ? "text-rose-500" : "text-emerald-500"}`}>
-                          {f.current.toFixed(1)} {f.metric === "temperature" ? "°C" : f.metric === "vibration" ? "mm/s" : "kW"}
-                          {f.cyclesToThreshold !== null && (
-                            <span className="ml-1 text-amber-500">→ {f.cyclesToThreshold} cycle{f.cyclesToThreshold === 1 ? "" : "s"}</span>
-                          )}
-                        </span>
-                      </div>
-                    ))}
-                    <div className="mt-2 rounded-md bg-muted/50 px-3 py-2 text-[11px] leading-4 text-muted-foreground">
-                      {topForecast.summary}
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            )}
-          </div>
-
-          {/* Right column: Reasoning trace + AI narrative */}
-          <div className="space-y-4">
-            {/* Live reasoning trace — the intelligence made visible */}
-            <Card>
-              <CardHeader>
-                <div className="flex items-center justify-between">
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <Brain className="h-4 w-4 text-sky-500" /> Detection reasoning
-                  </CardTitle>
-                  {streaming && (
-                    <span className="flex items-center gap-1 text-[10px] text-sky-500">
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-500" /> evaluating
-                    </span>
-                  )}
-                </div>
-                <CardDescription>Step-by-step logic the engine runs on each reading</CardDescription>
-              </CardHeader>
-              <CardContent>
-                <div className="space-y-2.5">
-                  {reasoningTrace.steps.map((step) => (
-                    <div key={step.step} className="flex items-start gap-3">
-                      <div className="mt-0.5 flex items-center gap-2">
-                        <span className={`h-2 w-2 rounded-full ${stepDotColor[step.status]}`} />
-                        <span className="text-[10px] font-mono text-muted-foreground">{step.step}</span>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <span className={`text-xs font-medium ${stepStatusColor[step.status]}`}>{step.label}</span>
-                        <div className="text-[11px] leading-4 text-muted-foreground">{step.detail}</div>
-                      </div>
-                    </div>
-                  ))}
-                  <div className="mt-3 rounded-md border border-border bg-muted/30 px-3 py-2">
-                    <span className="text-[10px] font-medium text-muted-foreground">Conclusion: </span>
-                    <span className="text-xs font-semibold text-foreground">{reasoningTrace.conclusion}</span>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* AI narrative — auto-fetched when finding changes */}
-            {started && (
-              <Card>
-                <CardHeader>
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <Sparkles className="h-4 w-4 text-violet-500" /> AI explanation
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  {aiNarrative.status === "fetching" && (
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-500" /> AI is analysing the latest finding...
-                    </div>
-                  )}
-                  {aiNarrative.status === "live" && aiNarrative.explanation && (
-                    <div className="space-y-2">
-                      <Badge variant="success" className="text-[9px]">Live AI explanation</Badge>
-                      <div className="text-xs leading-5 text-foreground">{aiNarrative.explanation.summary}</div>
-                      <div className="text-[11px] leading-4 text-muted-foreground">
-                        <span className="font-medium">Likely cause: </span>{aiNarrative.explanation.likelyCause}
-                      </div>
-                      <div className="text-[11px] leading-4 text-muted-foreground">
-                        <span className="font-medium">Recommendation: </span>{aiNarrative.explanation.recommendedAction}
-                      </div>
-                    </div>
-                  )}
-                  {aiNarrative.status === "fallback" && (
-                    <div className="space-y-2">
-                      <Badge variant="secondary" className="text-[9px]">Deterministic fallback</Badge>
-                      <div className="text-xs leading-5 text-muted-foreground">
-                        {finding.evidence.join(" ")}
-                      </div>
-                      <div className="text-[11px] leading-4 text-muted-foreground">
-                        <span className="font-medium">Likely cause: </span>{finding.likelyCause}
-                      </div>
-                      <div className="text-[11px] leading-4 text-muted-foreground">
-                        <span className="font-medium">Recommendation: </span>{finding.recommendedAction}
-                      </div>
-                      <div className="text-[10px] text-muted-foreground">AI provider not configured. Showing deterministic evidence.</div>
-                    </div>
-                  )}
-                  {aiNarrative.status === "idle" && (
-                    <div className="text-xs text-muted-foreground">AI explanation will appear automatically when a finding is detected.</div>
-                  )}
-                </CardContent>
-              </Card>
-            )}
-          </div>
-        </div>
-
-        {/* Bottom row: trend chart + alerts + maintenance + events */}
-        <div className="mt-4 grid gap-4 lg:grid-cols-3">
-          <Card className="lg:col-span-2">
-            <CardHeader>
-              <CardTitle className="text-base">Condition score over time</CardTitle>
-              <CardDescription>Health score computed by the detection engine for each reading</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="flex h-36 items-end gap-2 border-b border-border">
-                {healthTrend.map(({ score, timestamp }) => (
-                  <div key={timestamp} className="flex h-full flex-1 items-end justify-center">
-                    <div
-                      className={`w-full max-w-10 rounded-t-md transition-all duration-500 ${score < 80 ? "bg-amber-500" : score < 90 ? "bg-sky-500/60" : "bg-emerald-500/50"}`}
-                      style={{ height: `${Math.max(score, 4)}%` }}
-                      title={`${timestamp.slice(11, 16)}: ${score}`}
-                    />
-                  </div>
-                ))}
-              </div>
-              <div className="mt-2 flex justify-between text-[10px] text-muted-foreground">
-                {healthTrend.map((reading) => <span key={reading.timestamp}>{reading.timestamp.slice(11, 16)}</span>)}
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Active alerts */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <AlertTriangle className="h-4 w-4 text-amber-500" />
-                Active alerts
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {activeAlertCodes.length > 0 ? (
-                <Link href="/diagnostics" className="block rounded-lg border border-border p-3 transition hover:border-emerald-500/30">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-semibold">{finding.title}</div>
-                    <Badge variant={finding.severity === "warning" ? "warning" : "secondary"} className="text-[9px]">
-                      {finding.severity}
-                    </Badge>
-                  </div>
-                  <div className="mt-1 text-[11px] leading-4 text-muted-foreground">{finding.evidence.join(" ")}</div>
-                  <div className="mt-2 flex items-center gap-1 text-xs text-emerald-500">
-                    See what's happening <ArrowRight className="h-3 w-3" />
-                  </div>
-                </Link>
-              ) : (
-                <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3 text-xs text-muted-foreground">
-                  {started
-                    ? "No active alert. The detection engine is monitoring the data stream."
-                    : "No active alert. Start the demo to begin live monitoring."}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        <div className="mt-4 grid gap-4 lg:grid-cols-2">
-          {/* Maintenance card */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Wrench className="h-4 w-4 text-sky-500" /> Maintenance
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {workOrders.length > 0 ? workOrders.map((task) => (
-                <Link key={task.id} href="/maintenance" className="mb-2 flex flex-col gap-3 rounded-lg border border-border p-4 transition hover:border-emerald-500/30 sm:flex-row sm:items-center sm:justify-between">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono text-muted-foreground">{task.id}</span>
-                      <Badge variant="warning" className="text-[9px]">{task.priority} priority</Badge>
-                    </div>
-                    <div className="mt-1 text-sm font-semibold">{task.title}</div>
-                    <div className="mt-1 text-xs text-muted-foreground">{task.assignee ?? "Unassigned"} · {task.scheduledWindow ?? "No window scheduled"}</div>
-                  </div>
-                  <span className="flex items-center gap-1 text-xs text-emerald-500">
-                    View task · {task.status.replaceAll("_", " ")} <ChevronRight className="h-3 w-3" />
-                  </span>
-                </Link>
-              )) : (
-                <div className="rounded-lg border border-border p-4 text-xs text-muted-foreground">
-                  {canCreateTask
-                    ? "A deterioration warning is active. Create an inspection task from this finding."
-                    : "No inspection task needed. Tasks are created automatically when a warning is detected."}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {/* Event timeline */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base">Event timeline</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {events.length ? events.slice(0, 6).map((event) => (
-                  <div key={event.id} className="grid grid-cols-[48px_1fr] gap-3 text-xs">
-                    <span className="font-mono text-muted-foreground">{event.timestamp.slice(11, 16)}</span>
-                    <div className="font-medium">{event.message}</div>
-                  </div>
-                )) : <div className="text-xs text-muted-foreground">
-                  {started
-                    ? "Events will appear as the data stream flows."
-                    : "Start the demo to build an event timeline."}
-                </div>}
-              </div>
-            </CardContent>
-          </Card>
+                  <ArrowRight className="h-3 w-3 shrink-0 text-muted-foreground opacity-0 transition group-hover:opacity-100" />
+                </Card>
+              </Link>
+            );
+          })}
         </div>
       </main>
     </AppShell>

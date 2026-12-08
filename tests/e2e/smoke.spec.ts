@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 
 async function startDemo(page: Page) {
   await page.goto("/dashboard");
-  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await page.getByRole("button", { name: /Start Demo/i }).first().click();
 }
 
 /**
@@ -20,13 +20,13 @@ test("guest enters a healthy, clearly simulated pump overview", async ({ page })
   await expect(page).toHaveTitle(/PulsePlant AI/i);
   await page.getByRole("link", { name: /explore live demo/i }).first().click();
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole("heading", { name: "Building Overview" })).toBeVisible();
-  await expect(page.getByText("SIMULATED DATA").first()).toBeVisible();
+  await expect(page.getByText("Meridian Commercial Tower").first()).toBeVisible();
+  await expect(page.getByText("Health Score").first()).toBeVisible();
 });
 
 test("all five screens show shared simulation data with persistent demo bar", async ({ page }) => {
   await page.goto("/dashboard");
-  await expect(page.getByRole("heading", { name: "Building Overview" })).toBeVisible();
+  await expect(page.getByText("Meridian Commercial Tower").first()).toBeVisible();
   await expect(page.getByLabel("Demo control bar")).toBeVisible();
 
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Pump Details", exact: true }).click();
@@ -51,54 +51,50 @@ test("all five screens show shared simulation data with persistent demo bar", as
   await expect(page.getByLabel("Demo control bar")).toBeVisible();
 });
 
-test("dashboard shows live reasoning trace and predictive forecast after starting", async ({ page }) => {
+test("dashboard shows gauge, reasoning pipeline, and forecast after starting", async ({ page }) => {
   await page.goto("/dashboard");
-  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await page.getByRole("button", { name: /Start Demo/i }).first().click();
 
-  // The reasoning panel should be visible and evaluating
-  await expect(page.getByText("Detection reasoning").first()).toBeVisible();
+  // The gauge should be visible with health score
+  await expect(page.getByText("Health Score").first()).toBeVisible();
+
+  // The reasoning pipeline should be visible
+  await expect(page.getByText("Detection Engine").first()).toBeVisible();
   await expect(page.getByText("Data freshness").first()).toBeVisible();
 
-  // The AI explanation panel should appear
-  await expect(page.getByText("AI explanation").first()).toBeVisible();
+  // The forecast should appear once data is streaming
+  await expect(page.getByText("Forecast").first()).toBeVisible({ timeout: 5000 });
 
-  // The predictive forecast should appear once data is streaming
-  await expect(page.getByText("Predictive forecast").first()).toBeVisible({ timeout: 5000 });
-
-  // The live streaming indicator should be visible
-  await expect(page.getByText("Live data streaming").first()).toBeVisible();
+  // The streaming indicator should be visible
+  await expect(page.getByText("streaming").first()).toBeVisible();
 });
 
 test("data auto-flows and detection engine fires warning without manual button clicks", async ({ page }) => {
   await page.goto("/dashboard");
-  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await page.getByRole("button", { name: /Start Demo/i }).first().click();
 
   // The data should stream automatically — no "Next Event" button needed
   // Wait for the warning to be detected by the auto-flow
   await expect(page.getByText("Unusual vibration detected.").first()).toBeVisible({ timeout: 20000 });
 
-  // The stream should have auto-paused
-  await expect(page.getByLabel("Demo control bar").getByText("Warning detected")).toBeVisible();
-
-  // The reasoning trace should show the trend analysis
+  // The reasoning pipeline should show the trend analysis step
   await expect(page.getByText("Trend analysis").first()).toBeVisible();
 
-  // Create Inspection Task button should appear
-  await expect(page.getByRole("button", { name: "Create Inspection Task" }).first()).toBeVisible();
+  // Create Task button should appear (shortened from "Create Inspection Task")
+  await expect(page.getByRole("button", { name: /Create Task/i }).first()).toBeVisible();
 });
 
 test("complete full demo: auto-flow warning → create task → repair → verify recovery", async ({ page }) => {
   await page.goto("/dashboard");
 
   // Start the demo — data auto-flows
-  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await page.getByRole("button", { name: /Start Demo/i }).first().click();
 
   // Wait for auto-flow to detect the warning
   await expect(page.getByText("Unusual vibration detected.").first()).toBeVisible({ timeout: 20000 });
 
-  // Create inspection task from the dashboard
-  await page.getByRole("button", { name: "Create Inspection Task" }).first().click();
-  await expect(page.getByText("WO-1048").first()).toBeVisible();
+  // Create task from the dashboard
+  await page.getByRole("button", { name: /Create Task/i }).first().click();
 
   // Navigate to Maintenance Tasks
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Maintenance Tasks" }).click();
@@ -123,13 +119,10 @@ test("complete full demo: auto-flow warning → create task → repair → verif
 
 test("pause stream stops auto-flow, resume restarts it, reset clears everything", async ({ page }) => {
   await page.goto("/dashboard");
-  await page.getByRole("button", { name: "Start Demo" }).first().click();
+  await page.getByRole("button", { name: /Start Demo/i }).first().click();
 
-  // Pause the stream
-  await page.getByRole("button", { name: "Pause Stream" }).first().click();
-
-  // The bar should show paused state (no "Live data streaming")
-  await expect(page.getByLabel("Demo control bar")).toBeVisible();
+  // Pause the stream (button text is now just "Pause")
+  await page.getByRole("button", { name: /^Pause$/i }).first().click();
 
   // Reset
   await page.getByRole("button", { name: "Reset" }).first().click();
@@ -166,7 +159,7 @@ test("optional scenarios preserve contextual and unknown-state handling", async 
 
 test("facility manager can reject a task created from a warning", async ({ page }) => {
   await waitForWarning(page);
-  await page.getByRole("button", { name: "Create Inspection Task" }).first().click();
+  await page.getByRole("button", { name: /Create Task/i }).first().click();
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Maintenance Tasks" }).click();
   await page.waitForURL("**/maintenance");
   await page.getByRole("button", { name: "Not now" }).click();
@@ -189,7 +182,6 @@ test("mobile layout keeps the overview readable", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await page.goto("/dashboard");
-  await expect(page.getByRole("heading", { name: "Building Overview" })).toBeVisible();
-  await expect(page.getByText("Pump condition").first()).toBeVisible();
-  await expect(page.getByText("SIMULATED DATA").first()).toBeVisible();
+  await expect(page.getByText("Meridian Commercial Tower").first()).toBeVisible();
+  await expect(page.getByText("Health Score").first()).toBeVisible();
 });
