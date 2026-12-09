@@ -2,66 +2,76 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, BrainCircuit, Gauge, Radio, Wrench } from "lucide-react";
+import { Activity, Boxes, BrainCircuit, Gauge, Radio, Scale, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
 import { BrandLogo } from "@/components/BrandLogo";
 import { DemoControlBar } from "@/components/DemoControlBar";
 
 const navItems = [
-  { href: "/dashboard", label: "Building Overview", icon: Gauge },
-  { href: "/equipment", label: "Pump Details", icon: Activity },
-  { href: "/diagnostics", label: "What's Happening?", icon: BrainCircuit },
-  { href: "/maintenance", label: "Maintenance Tasks", icon: Wrench },
-  { href: "/scenario-lab", label: "Live Monitor & Demo", icon: Radio },
+  { href: "/dashboard", label: "Overview", icon: Gauge },
+  { href: "/digital-twin", label: "Digital Twin", icon: Boxes },
+  { href: "/equipment", label: "Equipment", icon: Activity },
+  { href: "/diagnostics", label: "Diagnostics", icon: BrainCircuit },
+  { href: "/maintenance", label: "Maintenance", icon: Wrench },
+  { href: "/scenario-lab", label: "Scenario Lab", icon: Radio },
+  { href: "/impact-analysis", label: "Impact Analysis", icon: Scale },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border/80 bg-card/85 px-4 py-3 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between">
-          <Link href="/" className="flex items-center gap-2">
-            <BrandLogo size={32} className="h-8 w-8 shrink-0 rounded-lg object-contain" />
-            <div className="hidden sm:block">
-              <div className="text-sm font-bold leading-none">PulsePlant AI</div>
-              <div className="mt-1 text-[9px] uppercase tracking-[0.16em] text-muted-foreground">Meridian Tower · CHW-P-02</div>
-            </div>
-          </Link>
+    <div className="flex min-h-screen bg-background text-foreground">
+      <a href="#main-content" className="skip-to-content">Skip to content</a>
 
-          <nav className="flex items-center gap-1 overflow-x-auto" aria-label="Primary navigation">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              const active = pathname === item.href;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-medium transition ${
-                    active
-                      ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className="hidden lg:inline">{item.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
-
-          <div className="ml-2 flex items-center gap-2">
-            <Badge variant="outline" className="hidden xl:inline-flex">
-              <Radio className="mr-1 h-3 w-3 text-emerald-500" /> Simulated 5G
-            </Badge>
-            <ThemeToggle />
+      {/* Sidebar */}
+      <aside className="sticky top-0 z-40 flex h-screen w-60 shrink-0 flex-col border-r border-border/80 bg-card/85 backdrop-blur-md">
+        {/* Brand */}
+        <Link href="/" className="flex items-center gap-2.5 px-4 py-4">
+          <BrandLogo size={32} className="h-8 w-8 shrink-0 rounded-lg object-contain" />
+          <div className="min-w-0">
+            <div className="text-sm font-bold leading-none">PulsePlant AI</div>
+            <div className="mt-1 truncate text-[9px] uppercase tracking-[0.16em] text-muted-foreground">Meridian Tower · CHW-P-02</div>
           </div>
+        </Link>
+
+        {/* Navigation */}
+        <nav className="flex flex-1 flex-col gap-1 overflow-y-auto px-3 py-2" aria-label="Primary navigation">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = pathname === item.href;
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`flex items-center gap-2.5 rounded-lg px-3 py-2.5 text-xs font-medium transition ${
+                  active
+                    ? "bg-emerald-500/12 text-emerald-600 dark:text-emerald-400"
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-4 w-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {/* Footer */}
+        <div className="flex items-center justify-between gap-2 border-t border-border/60 px-4 py-3">
+          <Badge variant="outline" className="text-[9px]">
+            <Radio className="mr-1 h-3 w-3 text-emerald-500" /> Simulated 5G
+          </Badge>
+          <ThemeToggle />
         </div>
-      </header>
-      <DemoControlBar />
-      {children}
+      </aside>
+
+      {/* Main content area */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <DemoControlBar />
+        {children}
+      </div>
     </div>
   );
 }

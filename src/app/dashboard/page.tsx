@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Activity, AlertTriangle, ArrowRight, Brain, ChevronRight, Gauge, Pause, Play, Radio, Sparkles, Thermometer, TrendingUp, Wrench } from "lucide-react";
+import { Activity, AlertTriangle, ArrowRight, Brain, Boxes, ChevronRight, Gauge, Pause, Play, Radio, Scale, Sparkles, Thermometer, TrendingUp, Wrench } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -10,6 +10,9 @@ import { HealthGauge } from "@/components/dashboard/HealthGauge";
 import { ReadingTile } from "@/components/dashboard/ReadingTile";
 import { ReasoningPipeline } from "@/components/dashboard/ReasoningPipeline";
 import { ForecastSparkline } from "@/components/dashboard/ForecastSparkline";
+import { NetworkMonitor } from "@/components/dashboard/NetworkMonitor";
+import { GuidedDemoLauncher, GuidedDemoController } from "@/components/dashboard/GuidedDemo";
+import { TourGuideOverlay } from "@/components/dashboard/TourGuideOverlay";
 import { PULSEPLANT_ASSET, PUMP_BASELINE } from "@/lib/demo-data";
 import { useAppState } from "@/lib/app-state";
 import { getStageGuidance, simulationStageLabel } from "@/lib/simulation";
@@ -34,6 +37,7 @@ export default function DashboardPage() {
     resumeStream,
     createInspectionTask,
     reset,
+    guidedDemoActive,
   } = useAppState();
 
   const guidance = getStageGuidance(stage, started, workOrder?.status, recoveryStatus);
@@ -50,7 +54,7 @@ export default function DashboardPage() {
 
   return (
     <AppShell>
-      <main className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
+      <main id="main-content" className="flex-1 px-4 py-4 sm:px-6">
         {/* Compact header */}
         <div className="mb-4 flex items-center justify-between">
           <div className="flex items-center gap-3">
@@ -69,6 +73,17 @@ export default function DashboardPage() {
           </div>
         </div>
 
+        {/* Phase 3: Guided Demo launcher or controller */}
+        {guidedDemoActive ? (
+          <div className="mt-3">
+            <GuidedDemoController />
+          </div>
+        ) : (
+          <div className="mt-3">
+            <GuidedDemoLauncher />
+          </div>
+        )}
+
         {/* ═══════════════════════════════════════════════════
             ZONE 1 + ZONE 2 side by side on desktop
             Zone 1: The Pump (gauge + readings)
@@ -79,7 +94,7 @@ export default function DashboardPage() {
           {/* ─── ZONE 1: THE PUMP ─── */}
           <div className="space-y-4">
             {/* Gauge card */}
-            <Card className="flex flex-col items-center pb-6">
+            <Card id="tour-health-gauge" className="flex flex-col items-center pb-6">
               <CardHeader className="w-full">
                 <div className="flex items-center justify-between">
                   <CardDescription className="text-xs">{PULSEPLANT_ASSET.name}</CardDescription>
@@ -113,16 +128,18 @@ export default function DashboardPage() {
                 iconColor="text-orange-500"
                 streaming={streaming}
               />
-              <ReadingTile
-                label="Vibration"
-                value={latest.vibrationMmS}
-                unit="mm/s"
-                baseline={PUMP_BASELINE.vibrationMmS}
-                warningThreshold={3.0}
-                icon={<Activity className="h-4 w-4" />}
-                iconColor="text-amber-500"
-                streaming={streaming}
-              />
+              <div id="tour-vibration-tile">
+                <ReadingTile
+                  label="Vibration"
+                  value={latest.vibrationMmS}
+                  unit="mm/s"
+                  baseline={PUMP_BASELINE.vibrationMmS}
+                  warningThreshold={3.0}
+                  icon={<Activity className="h-4 w-4" />}
+                  iconColor="text-amber-500"
+                  streaming={streaming}
+                />
+              </div>
               <ReadingTile
                 label="Power"
                 value={latest.powerKw}
@@ -139,7 +156,7 @@ export default function DashboardPage() {
           {/* ─── ZONE 2: THE AI BRAIN ─── */}
           <div className="space-y-4">
             {/* Reasoning pipeline — the intelligence made visible */}
-            <Card className={isAlert ? "border-amber-500/20" : isComplete ? "border-emerald-500/20" : "border-sky-500/15"}>
+            <Card id="tour-detection-engine" className={isAlert ? "border-amber-500/20" : isComplete ? "border-emerald-500/20" : "border-sky-500/15"}>
               <CardHeader>
                 <div className="flex items-center justify-between">
                   <CardTitle className="flex items-center gap-2 text-sm">
@@ -297,18 +314,25 @@ export default function DashboardPage() {
           </CardContent>
         </Card>
 
+        {/* Phase 3: Network Monitor */}
+        <div className="mt-4">
+          <NetworkMonitor />
+        </div>
+
         {/* ─── Quick links to detail screens ─── */}
-        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           {[
-            { href: "/equipment", icon: Activity, label: "Charts", sub: "Sensor history" },
-            { href: "/diagnostics", icon: Brain, label: "Finding", sub: finding.title },
-            { href: "/maintenance", icon: Wrench, label: "Tasks", sub: workOrder ? workOrder.id : "None" },
-            { href: "/scenario-lab", icon: Radio, label: "Monitor", sub: activeScenario },
+            { href: "/digital-twin", icon: Boxes, label: "Digital Twin", sub: "3D view", tourId: "tour-link-digital-twin" },
+            { href: "/equipment", icon: Activity, label: "Equipment", sub: "Sensor history", tourId: undefined },
+            { href: "/diagnostics", icon: Brain, label: "Diagnostics", sub: finding.title, tourId: undefined },
+            { href: "/maintenance", icon: Wrench, label: "Tasks", sub: workOrder ? workOrder.id : "None", tourId: "tour-link-maintenance" },
+            { href: "/scenario-lab", icon: Radio, label: "Scenario Lab", sub: activeScenario, tourId: undefined },
+            { href: "/impact-analysis", icon: Scale, label: "Impact", sub: "What-if", tourId: "tour-link-impact" },
           ].map((link) => {
             const Icon = link.icon;
             return (
               <Link key={link.href} href={link.href}>
-                <Card className="group flex items-center gap-3 p-3 transition hover:border-emerald-500/30">
+                <Card id={link.tourId} className="group flex items-center gap-3 p-3 transition hover:border-emerald-500/30">
                   <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted/50">
                     <Icon className="h-4 w-4 text-muted-foreground" />
                   </div>
@@ -323,6 +347,9 @@ export default function DashboardPage() {
           })}
         </div>
       </main>
+
+      {/* Spotlight Tour Guide Overlay */}
+      <TourGuideOverlay />
     </AppShell>
   );
 }

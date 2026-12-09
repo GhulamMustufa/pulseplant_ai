@@ -2,6 +2,7 @@ import { DetectionFinding, TelemetryReading, WorkOrder } from "./domain";
 import { detectPumpCondition } from "./detection";
 import { prioritizeMaintenance, verifyRecovery } from "./maintenance";
 import { baseReading, generateScenarioReadings, ScenarioId } from "./scenarios";
+import { NetworkCondition, NetworkMetrics, DataQualityAssessment, FaultClassification, SimulatedNetworkTelemetryProvider, BufferedTelemetryStore, classifyFault, getNetworkProvider, getBufferStore, resetNetworkProvider } from "./network";
 
 export type DemoScenario = ScenarioId;
 
@@ -11,13 +12,92 @@ export type SimulationStage =
   | "warning-paused"
   | "repair-pending"
   | "recovery-verification"
-  | "demo-complete";
+  | "demo-complete"
+  // Phase 3: Guided Demo stages
+  | "guided-normal"
+  | "guided-deterioration"
+  | "guided-diagnosis"
+  | "guided-cascade"
+  | "guided-impact"
+  | "guided-maintenance"
+  | "guided-recovery";
 
 export interface SimulationEvent {
   id: number;
   timestamp: string;
   message: string;
 }
+
+// Phase 3: Guided Demo stage definitions
+export interface GuidedDemoStageInfo {
+  index: number;
+  label: string;
+  shortDescription: string;
+  explanation: string;
+  /** DOM element ID to scroll to and spotlight during this stage */
+  scrollTargetId: string;
+  /** Short "look here" instruction shown in the callout bubble */
+  calloutTitle: string;
+}
+
+export const GUIDED_DEMO_STAGES: GuidedDemoStageInfo[] = [
+  {
+    index: 0,
+    label: "Normal Operation",
+    shortDescription: "All equipment healthy",
+    explanation: "All five equipment assets are operating normally. Sensor readings are within baseline. Network connectivity is healthy. The Digital Twin shows normal operation.",
+    scrollTargetId: "tour-health-gauge",
+    calloutTitle: "All systems green — health score is normal",
+  },
+  {
+    index: 1,
+    label: "Early Deterioration",
+    shortDescription: "Abnormal pump vibration",
+    explanation: "The pump is developing abnormal vibration readings. Sensor data is changing. The Digital Twin highlights the pump. The initial anomaly is being detected.",
+    scrollTargetId: "tour-vibration-tile",
+    calloutTitle: "Vibration is rising above baseline",
+  },
+  {
+    index: 2,
+    label: "AI Diagnosis",
+    shortDescription: "Explainable reasoning",
+    explanation: "The detection engine displays abnormal sensor evidence, shows the reasoning sequence, identifies possible root causes, and explains why the pump is the likely source.",
+    scrollTargetId: "tour-detection-engine",
+    calloutTitle: "The detection engine has identified the anomaly",
+  },
+  {
+    index: 3,
+    label: "Cascading Failure",
+    shortDescription: "Impact propagation",
+    explanation: "The pump performance is deteriorating. The impact propagates through equipment dependencies. Indirectly affected equipment is highlighted. Cooling performance changes are visible.",
+    scrollTargetId: "tour-link-digital-twin",
+    calloutTitle: "See how failure propagates in the 3D Digital Twin",
+  },
+  {
+    index: 4,
+    label: "Operational Impact",
+    shortDescription: "Consequence analysis",
+    explanation: "The system displays estimated consequences of delayed maintenance. It compares early intervention and delayed intervention with clear calculation assumptions.",
+    scrollTargetId: "tour-link-impact",
+    calloutTitle: "Compare early vs delayed intervention costs",
+  },
+  {
+    index: 5,
+    label: "Maintenance Intervention",
+    shortDescription: "Create inspection task",
+    explanation: "The system recommends the appropriate inspection. The user can initiate the existing maintenance workflow. The intervention status is visible.",
+    scrollTargetId: "tour-link-maintenance",
+    calloutTitle: "An inspection task has been created",
+  },
+  {
+    index: 6,
+    label: "Recovery",
+    shortDescription: "Restore equipment health",
+    explanation: "Simulated equipment readings are restored. Equipment health returns to normal. The dependency graph updates. Active failure conditions are cleared. Historical events are preserved.",
+    scrollTargetId: "tour-health-gauge",
+    calloutTitle: "Equipment health has been restored to normal",
+  },
+];
 
 export interface SimulationState {
   selectedScenario: DemoScenario;
@@ -38,6 +118,16 @@ export interface SimulationState {
   sampleCount: number;
   /** Cycle counter within the deterioration curve (0 = baseline, increases as data flows) */
   deteriorationCycle: number;
+  // Phase 3: Network telemetry
+  networkCondition: NetworkCondition;
+  networkMetrics: NetworkMetrics | null;
+  dataQuality: DataQualityAssessment | null;
+  faultClassification: FaultClassification | null;
+  // Phase 3: Guided Demo
+  guidedDemoActive: boolean;
+  guidedDemoStage: number;
+  guidedDemoPaused: boolean;
+  guidedDemoSpeed: number;
 }
 
 export type SimulationAction =
@@ -53,7 +143,19 @@ export type SimulationAction =
   | { type: "reject-task" }
   | { type: "start-inspection" }
   | { type: "complete-repair" }
-  | { type: "verify-recovery" };
+  | { type: "verify-recovery" }
+  // Phase 3: Network telemetry actions
+  | { type: "set-network-condition"; condition: NetworkCondition }
+  | { type: "network-tick" }
+  // Phase 3: Guided Demo actions
+  | { type: "start-guided-demo" }
+  | { type: "guided-demo-next" }
+  | { type: "guided-demo-prev" }
+  | { type: "guided-demo-pause" }
+  | { type: "guided-demo-resume" }
+  | { type: "guided-demo-set-speed"; speed: number }
+  | { type: "guided-demo-restart" }
+  | { type: "guided-demo-exit" };
 
 const SIMULATED_LIMITS = {
   vibrationWarningMmS: 3,
@@ -111,6 +213,16 @@ function createState(
     events: [],
     sampleCount: readings.length,
     deteriorationCycle: 0,
+    // Phase 3: Network defaults
+    networkCondition: "normal",
+    networkMetrics: null,
+    dataQuality: null,
+    faultClassification: null,
+    // Phase 3: Guided Demo defaults
+    guidedDemoActive: false,
+    guidedDemoStage: 0,
+    guidedDemoPaused: false,
+    guidedDemoSpeed: 1,
   };
 }
 
@@ -138,6 +250,21 @@ function updateReadings(
   const finding = findingFor(nextReadings);
   const previousFindingCode = state.finding.code;
   const findingChanged = finding.code !== previousFindingCode;
+
+  // Phase 3: Compute data quality and fault classification
+  const latestReading = nextReadings[nextReadings.length - 1];
+  const provider = getNetworkProvider();
+  const now = Date.parse(latestReading.timestamp) + 60_000;
+  const dataQuality = provider.assessDataQuality(latestReading, nextReadings, now);
+  const faultClassification = classifyFault(
+    finding.code,
+    latestReading,
+    state.networkCondition,
+    dataQuality,
+  );
+  // Also compute network metrics so the NetworkMonitor always has data
+  const networkMetrics = provider.getMetrics();
+
   return {
     ...state,
     ...changes,
@@ -146,6 +273,9 @@ function updateReadings(
     previousFindingCode: findingChanged ? previousFindingCode : state.previousFindingCode,
     activeAlertCodes: finding.healthStatus === "healthy" ? [] : [finding.code],
     sampleCount: state.sampleCount + additions,
+    dataQuality,
+    faultClassification,
+    networkMetrics,
   };
 }
 
@@ -179,6 +309,48 @@ function dataTick(state: SimulationState): SimulationState {
   // Stop streaming when we reach the maintenance-action stage
   if (state.stage === "warning-paused" || state.stage === "repair-pending") return state;
   if (state.stage === "recovery-verification" || state.stage === "demo-complete") return state;
+
+  // Phase 3: If network is interrupted, buffer the reading instead
+  if (state.networkCondition === "network-interruption") {
+    const bufferStore = getBufferStore();
+    const curveEntry = DETERIORATION_CURVE[Math.min(state.deteriorationCycle, DETERIORATION_CURVE.length - 1)];
+    const bufferedReading = baseReading({
+      ...state.readings[state.readings.length - 1],
+      timestamp: nextTimestamp(state.readings),
+      ...curveEntry,
+      linkMode: "disconnected",
+    });
+    bufferStore.add(bufferedReading);
+    const provider = getNetworkProvider();
+    const networkMetrics = provider.getMetrics();
+    return {
+      ...state,
+      deteriorationCycle: state.deteriorationCycle + 1,
+      networkMetrics,
+      events: addEvent(state, `Network interrupted — reading buffered (${bufferStore.count} buffered). Telemetry will reconcile on reconnection.`),
+    };
+  }
+
+  // Phase 3: If network is recovering, reconcile buffered readings
+  if (state.networkCondition === "recovering") {
+    const bufferStore = getBufferStore();
+    if (!bufferStore.isEmpty) {
+      const { merged, reconciledCount } = bufferStore.reconcile(state.readings);
+      const provider = getNetworkProvider();
+      provider.setCondition("normal");
+      const updated = updateReadings(state, merged, reconciledCount, {
+        deteriorationCycle: state.deteriorationCycle + reconciledCount,
+        networkCondition: "normal" as const,
+        connectivity: "connected" as const,
+      });
+      const networkMetrics = provider.getMetrics();
+      return {
+        ...updated,
+        networkMetrics,
+        events: addEvent(updated, `Network recovered — ${reconciledCount} buffered reading${reconciledCount === 1 ? "" : "s"} reconciled chronologically. Telemetry stream restored.`),
+      };
+    }
+  }
 
   const cycle = state.deteriorationCycle;
   const curveEntry = DETERIORATION_CURVE[Math.min(cycle, DETERIORATION_CURVE.length - 1)];
@@ -219,14 +391,27 @@ function dataTick(state: SimulationState): SimulationState {
 
 function startSelectedScenario(state: SimulationState): SimulationState {
   const selected = state.selectedScenario;
+  const provider = getNetworkProvider();
+
   if (selected === "deterioration") {
-    const next = createState(selected, baselineReadings());
+    provider.setCondition("normal");
+    const readings = baselineReadings();
+    const latest = readings[readings.length - 1];
+    const now = Date.parse(latest.timestamp) + 60_000;
+    const dataQuality = provider.assessDataQuality(latest, readings, now);
+    const networkMetrics = provider.getMetrics();
+    const faultClassification = classifyFault(findingFor(readings).code, latest, "normal", dataQuality);
+    const next = createState(selected, readings);
     const started = {
       ...next,
       activeScenario: selected,
       started: true,
       streaming: true,
       stage: "streaming" as const,
+      networkCondition: "normal" as const,
+      networkMetrics,
+      dataQuality,
+      faultClassification,
     };
     return {
       ...started,
@@ -235,8 +420,22 @@ function startSelectedScenario(state: SimulationState): SimulationState {
   }
 
   // Optional scenarios — instant result
+  // Map scenario to network condition
+  const scenarioNetworkMap: Partial<Record<ScenarioId, NetworkCondition>> = {
+    "internet-disconnection": "network-interruption",
+    "sensor-disconnection": "sensor-disconnect",
+  };
+  const networkCondition = scenarioNetworkMap[selected] ?? "normal";
+  provider.setCondition(networkCondition);
+
   const readings = generateScenarioReadings(selected);
   const finding = findingFor(readings);
+  const latest = readings[readings.length - 1];
+  const now = Date.parse(latest.timestamp) + 60_000;
+  const dataQuality = provider.assessDataQuality(latest, readings, now);
+  const faultClassification = classifyFault(finding.code, latest, networkCondition, dataQuality);
+  const networkMetrics = provider.getMetrics();
+
   const next = {
     ...createState(selected, readings),
     activeScenario: selected,
@@ -245,7 +444,11 @@ function startSelectedScenario(state: SimulationState): SimulationState {
     streaming: false,
     finding,
     activeAlertCodes: finding.healthStatus === "healthy" ? [] : [finding.code],
-    connectivity: selected === "internet-disconnection" ? "disconnected" as const : "connected" as const,
+    connectivity: selected === "internet-disconnection" || selected === "sensor-disconnection" ? "disconnected" as const : "connected" as const,
+    networkCondition,
+    networkMetrics,
+    dataQuality,
+    faultClassification,
   };
   return {
     ...next,
@@ -319,6 +522,7 @@ export function simulationReducer(
       if (state.streaming || state.stage !== "streaming") return state;
       return { ...state, streaming: true };
     case "reset":
+      resetNetworkProvider();
       return createInitialSimulationState();
     case "set-role":
       return { ...state, role: action.role };
@@ -378,7 +582,244 @@ export function simulationReducer(
         ),
       };
     }
+    // ═══ Phase 3: Network telemetry actions ═══
+    case "set-network-condition": {
+      const provider = getNetworkProvider();
+      provider.setCondition(action.condition);
+      const networkMetrics = provider.getMetrics();
+      const latest = state.readings[state.readings.length - 1];
+      const now = Date.parse(latest.timestamp) + 60_000;
+      const dataQuality = provider.assessDataQuality(latest, state.readings, now);
+      const faultClassification = classifyFault(
+        state.finding.code,
+        latest,
+        action.condition,
+        dataQuality,
+      );
+      // Update connectivity from network condition
+      const connectivity: SimulationState["connectivity"] =
+        action.condition === "network-interruption" ? "disconnected" :
+        action.condition === "sensor-disconnect" ? "disconnected" :
+        "connected";
+      const conditionLabel: Record<NetworkCondition, string> = {
+        normal: "Network connectivity restored to normal.",
+        "high-latency": "Network latency elevated — data arriving with delay.",
+        "packet-loss": "Packet loss detected — some readings may be incomplete.",
+        "sensor-disconnect": "Sensor disconnection detected.",
+        "network-interruption": "Complete network interruption — telemetry buffering.",
+        recovering: "Network recovering — reconciling buffered data.",
+      };
+      return {
+        ...state,
+        networkCondition: action.condition,
+        networkMetrics,
+        dataQuality,
+        faultClassification,
+        connectivity,
+        events: addEvent(state, conditionLabel[action.condition]),
+      };
+    }
+    case "network-tick": {
+      // Update network metrics periodically
+      const provider = getNetworkProvider();
+      const networkMetrics = provider.getMetrics();
+      return { ...state, networkMetrics };
+    }
+    // ═══ Phase 3: Guided Demo actions ═══
+    case "start-guided-demo": {
+      const provider = getNetworkProvider();
+      provider.setCondition("normal");
+      const readings = baselineReadings();
+      const started = {
+        ...createState("deterioration", readings),
+        started: true,
+        streaming: false,
+        stage: "guided-normal" as const,
+        guidedDemoActive: true,
+        guidedDemoStage: 0,
+        guidedDemoPaused: false,
+        activeScenario: "healthy" as const,
+      };
+      return {
+        ...started,
+        events: addEvent(started, "Guided demonstration started. Stage 1: Normal operation — all equipment healthy."),
+      };
+    }
+    case "guided-demo-next": {
+      if (!state.guidedDemoActive) return state;
+      const nextStage = Math.min(state.guidedDemoStage + 1, GUIDED_DEMO_STAGES.length - 1);
+      return transitionGuidedDemoStage(state, nextStage);
+    }
+    case "guided-demo-prev": {
+      if (!state.guidedDemoActive) return state;
+      const prevStage = Math.max(state.guidedDemoStage - 1, 0);
+      return transitionGuidedDemoStage(state, prevStage);
+    }
+    case "guided-demo-pause": {
+      if (!state.guidedDemoActive) return state;
+      return { ...state, guidedDemoPaused: true };
+    }
+    case "guided-demo-resume": {
+      if (!state.guidedDemoActive) return state;
+      return { ...state, guidedDemoPaused: false };
+    }
+    case "guided-demo-set-speed": {
+      if (!state.guidedDemoActive) return state;
+      return { ...state, guidedDemoSpeed: action.speed };
+    }
+    case "guided-demo-restart": {
+      if (!state.guidedDemoActive) return state;
+      const readings = baselineReadings();
+      const restarted = {
+        ...createState("deterioration", readings),
+        started: true,
+        streaming: false,
+        stage: "guided-normal" as const,
+        guidedDemoActive: true,
+        guidedDemoStage: 0,
+        guidedDemoPaused: false,
+        activeScenario: "healthy" as const,
+      };
+      return {
+        ...restarted,
+        events: addEvent(restarted, "Guided demonstration restarted from Stage 1."),
+      };
+    }
+    case "guided-demo-exit": {
+      resetNetworkProvider();
+      return createInitialSimulationState();
+    }
   }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// Phase 3: Guided Demo stage transitions
+// ═══════════════════════════════════════════════════════════════
+
+function transitionGuidedDemoStage(state: SimulationState, targetStage: number): SimulationState {
+  const provider = getNetworkProvider();
+  const stageInfo = GUIDED_DEMO_STAGES[targetStage];
+  let readings = state.readings;
+  let finding = state.finding;
+  let networkCondition = state.networkCondition;
+  let workOrders = state.workOrders;
+  let recoveryStatus = state.recoveryStatus;
+
+  const stageMap: Record<number, SimulationStage> = {
+    0: "guided-normal",
+    1: "guided-deterioration",
+    2: "guided-diagnosis",
+    3: "guided-cascade",
+    4: "guided-impact",
+    5: "guided-maintenance",
+    6: "guided-recovery",
+  };
+
+  // Apply deterministic state for each stage
+  switch (targetStage) {
+    case 0: // Normal operation
+      readings = baselineReadings();
+      provider.setCondition("normal");
+      networkCondition = "normal";
+      finding = findingFor(readings);
+      workOrders = [];
+      recoveryStatus = "pending";
+      break;
+    case 1: // Early deterioration
+      readings = [
+        ...baselineReadings(),
+        baseReading({
+          ...readings[readings.length - 1],
+          timestamp: new Date(Date.parse(readings[readings.length - 1].timestamp) + 60_000).toISOString(),
+          vibrationMmS: 2.8,
+          powerKw: 19.2,
+          temperatureC: 38.6,
+        }),
+      ];
+      finding = findingFor(readings);
+      break;
+    case 2: // AI diagnosis — readings have crossed threshold
+      readings = generateScenarioReadings("deterioration");
+      finding = findingFor(readings);
+      break;
+    case 3: // Cascading failure — sustained deterioration with higher severity
+      readings = [
+        ...generateScenarioReadings("deterioration"),
+        baseReading({
+          ...readings[readings.length - 1],
+          timestamp: new Date(Date.parse(readings[readings.length - 1].timestamp) + 60_000).toISOString(),
+          vibrationMmS: 3.6,
+          powerKw: 20.8,
+          temperatureC: 39.4,
+        }),
+      ];
+      finding = findingFor(readings);
+      break;
+    case 4: // Operational impact — same readings, just showing the impact analysis
+      break;
+    case 5: // Maintenance intervention — create work order if not exists
+      if (!workOrders.some((w) => w.status !== "verified_closed" && w.status !== "rejected")) {
+        const workOrder: WorkOrder = {
+          id: `WO-${1048 + workOrders.length}`,
+          title: finding.recommendedAction,
+          priority: prioritizeMaintenance(finding.code),
+          status: "assigned",
+          findingCode: finding.code,
+          findingEvidence: [...finding.evidence],
+          assignee: "Demo technician",
+          scheduledWindow: "Tonight off-peak, 22:00–23:30",
+          beforeReadings: readings[readings.length - 1],
+          recoveryStatus: "pending",
+        };
+        workOrders = [...workOrders, workOrder];
+      }
+      break;
+    case 6: // Recovery — restore readings to baseline
+      readings = [
+        ...readings,
+        baseReading({
+          ...readings[readings.length - 1],
+          timestamp: new Date(Date.parse(readings[readings.length - 1].timestamp) + 60_000).toISOString(),
+          temperatureC: 38.3,
+          vibrationMmS: 2.5,
+          powerKw: 18.9,
+        }),
+      ];
+      finding = findingFor(readings);
+      recoveryStatus = "met";
+      // Close the work order
+      if (workOrders.length > 0) {
+        workOrders = workOrders.map((w) =>
+          w.status === "assigned" || w.status === "in_progress"
+            ? { ...w, status: "verified_closed" as const, recoveryStatus: "met" as const, afterReadings: readings[readings.length - 1] }
+            : w,
+        );
+      }
+      break;
+  }
+
+  const latestReading = readings[readings.length - 1];
+  const now = Date.parse(latestReading.timestamp) + 60_000;
+  const dataQuality = provider.assessDataQuality(latestReading, readings, now);
+  const networkMetrics = provider.getMetrics();
+  const faultClassification = classifyFault(finding.code, latestReading, networkCondition, dataQuality);
+
+  const stageLabel = stageMap[targetStage];
+  return {
+    ...state,
+    readings,
+    finding,
+    networkCondition,
+    networkMetrics,
+    dataQuality,
+    faultClassification,
+    workOrders,
+    recoveryStatus,
+    stage: stageLabel,
+    guidedDemoStage: targetStage,
+    activeAlertCodes: finding.healthStatus === "healthy" ? [] : [finding.code],
+    events: addEvent(state, `Guided demo — Stage ${targetStage + 1}: ${stageInfo.label}. ${stageInfo.explanation}`),
+  };
 }
 
 export const SIMULATED_EXAMPLE_LIMITS = SIMULATED_LIMITS;
@@ -391,6 +832,13 @@ export function simulationStageLabel(stage: SimulationStage): string {
     "repair-pending": "Maintenance action",
     "recovery-verification": "Recovery verification",
     "demo-complete": "Demo complete",
+    "guided-normal": "Guided: Normal operation",
+    "guided-deterioration": "Guided: Early deterioration",
+    "guided-diagnosis": "Guided: AI diagnosis",
+    "guided-cascade": "Guided: Cascading failure",
+    "guided-impact": "Guided: Operational impact",
+    "guided-maintenance": "Guided: Maintenance intervention",
+    "guided-recovery": "Guided: Recovery",
   };
   return labels[stage];
 }
@@ -442,7 +890,31 @@ export function getStageGuidance(
     };
   }
 
-  const guidance: Record<SimulationStage, { shortMessage: string; explanation: string; nextAction: string }> = {
+  // Handle guided demo stages separately
+  if (stage.startsWith("guided-")) {
+    const guidedStageIndex = GUIDED_DEMO_STAGES.findIndex((s) => `guided-${s.label.toLowerCase().replace(/\s+/g, "-")}` === stage);
+    // Map guided stage names to our stage enum
+    const guidedStageMap: Record<string, number> = {
+      "guided-normal": 0,
+      "guided-deterioration": 1,
+      "guided-diagnosis": 2,
+      "guided-cascade": 3,
+      "guided-impact": 4,
+      "guided-maintenance": 5,
+      "guided-recovery": 6,
+    };
+    const idx = guidedStageMap[stage] ?? 0;
+    const info = GUIDED_DEMO_STAGES[idx];
+    return {
+      shortMessage: info.label,
+      explanation: info.explanation,
+      nextAction: idx < GUIDED_DEMO_STAGES.length - 1 ? "Next Stage" : "Complete",
+      stageIndex: idx,
+      totalStages: GUIDED_DEMO_STAGES.length,
+    };
+  }
+
+  const guidance: Partial<Record<SimulationStage, { shortMessage: string; explanation: string; nextAction: string }>> = {
     idle: {
       shortMessage: "Pump operating normally.",
       explanation: "Baseline readings are stable. Start the demo to begin streaming live data.",
@@ -489,8 +961,14 @@ export function getStageGuidance(
     },
   };
 
+  const entry = guidance[stage] ?? {
+    shortMessage: "Monitoring.",
+    explanation: "The system is monitoring equipment health.",
+    nextAction: "Continue",
+  };
+
   return {
-    ...guidance[stage],
+    ...entry,
     stageIndex,
     totalStages,
   };

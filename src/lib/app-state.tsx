@@ -12,6 +12,9 @@ import {
   simulationReducer,
 } from "./simulation";
 import { DiagnosticExplanation } from "./ai";
+import { EquipmentGraph, EquipmentNode, propagateCascade, createInitialEquipmentGraph } from "./equipment";
+import { NetworkCondition, NetworkMetrics, DataQualityAssessment, FaultClassification } from "./network";
+import { GUIDED_DEMO_STAGES } from "./simulation";
 
 export type DemoRole = SimulationState["role"];
 
@@ -43,6 +46,21 @@ interface AppState {
   deteriorationCycle: number;
   healthTrend: Array<{ timestamp: string; score: number }>;
   aiNarrative: AiNarrativeState;
+  // Phase 2: Equipment dependency graph
+  equipmentGraph: EquipmentGraph;
+  selectedEquipmentId: string | null;
+  // Phase 3: Network telemetry
+  networkCondition: NetworkCondition;
+  networkMetrics: NetworkMetrics | null;
+  dataQuality: DataQualityAssessment | null;
+  faultClassification: FaultClassification | null;
+  // Phase 3: Guided Demo
+  guidedDemoActive: boolean;
+  guidedDemoStage: number;
+  guidedDemoPaused: boolean;
+  guidedDemoSpeed: number;
+  guidedDemoStages: typeof GUIDED_DEMO_STAGES;
+  selectEquipment: (id: string | null) => void;
   selectScenario: (scenario: DemoScenario) => void;
   startScenario: () => void;
   pauseStream: () => void;
@@ -55,6 +73,17 @@ interface AppState {
   completeRepair: () => void;
   verifyRecovery: () => void;
   reset: () => void;
+  // Phase 3: Network actions
+  setNetworkCondition: (condition: NetworkCondition) => void;
+  // Phase 3: Guided Demo actions
+  startGuidedDemo: () => void;
+  guidedDemoNext: () => void;
+  guidedDemoPrev: () => void;
+  guidedDemoPause: () => void;
+  guidedDemoResume: () => void;
+  guidedDemoSetSpeed: (speed: number) => void;
+  guidedDemoRestart: () => void;
+  guidedDemoExit: () => void;
 }
 
 const AppStateContext = createContext<AppState | null>(null);
@@ -68,6 +97,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     explanation: null,
     findingCode: "",
   });
+  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string | null>(null);
 
   // Auto-flow: when streaming, generate a new reading every 3 seconds
   useEffect(() => {
@@ -116,6 +146,13 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppState>(() => {
     const latest = state.readings[state.readings.length - 1];
+    // Phase 2: Compute equipment dependency graph from simulation state
+    // This propagates pump deterioration to downstream equipment
+    const equipmentGraph = propagateCascade(
+      createInitialEquipmentGraph(),
+      state.finding,
+      latest,
+    );
     return {
       ...state,
       latest,
@@ -129,6 +166,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       })),
       workOrder: state.workOrders[state.workOrders.length - 1],
       aiNarrative,
+      equipmentGraph,
+      selectedEquipmentId,
+      guidedDemoStages: GUIDED_DEMO_STAGES,
+      selectEquipment: setSelectedEquipmentId,
       selectScenario: (scenario) => dispatch({ type: "select-scenario", scenario }),
       startScenario: () => dispatch({ type: "start" }),
       pauseStream: () => dispatch({ type: "pause-stream" }),
@@ -140,9 +181,26 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       startInspection: () => dispatch({ type: "start-inspection" }),
       completeRepair: () => dispatch({ type: "complete-repair" }),
       verifyRecovery: () => dispatch({ type: "verify-recovery" }),
-      reset: () => dispatch({ type: "reset" }),
+      reset: () => {
+        setSelectedEquipmentId(null);
+        dispatch({ type: "reset" });
+      },
+      // Phase 3: Network actions
+      setNetworkCondition: (condition) => dispatch({ type: "set-network-condition", condition }),
+      // Phase 3: Guided Demo actions
+      startGuidedDemo: () => dispatch({ type: "start-guided-demo" }),
+      guidedDemoNext: () => dispatch({ type: "guided-demo-next" }),
+      guidedDemoPrev: () => dispatch({ type: "guided-demo-prev" }),
+      guidedDemoPause: () => dispatch({ type: "guided-demo-pause" }),
+      guidedDemoResume: () => dispatch({ type: "guided-demo-resume" }),
+      guidedDemoSetSpeed: (speed) => dispatch({ type: "guided-demo-set-speed", speed }),
+      guidedDemoRestart: () => dispatch({ type: "guided-demo-restart" }),
+      guidedDemoExit: () => {
+        setSelectedEquipmentId(null);
+        dispatch({ type: "guided-demo-exit" });
+      },
     };
-  }, [state, aiNarrative, findingChanged]);
+  }, [state, aiNarrative, findingChanged, selectedEquipmentId]);
 
   return <AppStateContext.Provider value={value}>{children}</AppStateContext.Provider>;
 }
