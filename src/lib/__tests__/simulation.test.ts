@@ -119,6 +119,19 @@ describe("autonomous data-streaming simulation", () => {
     expect(state.recoveryStatus).toBe("met");
     expect(state.workOrders[0].status).toBe("verified_closed");
     expect(state.stage).toBe("demo-complete");
+    // The spotlight overlay must dismiss itself once the tour completes.
+    expect(state.guidedDemoActive).toBe(false);
+  });
+
+  it("does NOT keep guidedDemoActive true when recovery is verified during a live guided tour", () => {
+    let state = taskInProgressState();
+    state = dispatch(state, "complete-repair");
+    state = dispatch(state, "verify-recovery"); // recoveryStatus === "met" → stage becomes "demo-complete"
+    expect(state.recoveryStatus).toBe("met");
+    expect(state.workOrders[0].status).toBe("verified_closed");
+    expect(state.stage).toBe("demo-complete");
+    // After verification, the guided demo is finished; the overlay should hide.
+    expect(state.guidedDemoActive).toBe(false);
   });
 
   it("keeps a task open when recovery criteria are not met", () => {

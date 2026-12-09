@@ -571,6 +571,11 @@ export function simulationReducer(
       );
       const newStage = recoveryStatus === "met" ? ("demo-complete" as const) : ("recovery-verification" as const);
       const updated = { ...state, workOrders, recoveryStatus, stage: newStage };
+      // When recovery is verified while a guided tour is running, the tour is finished:
+      // clear guidedDemoActive so the spotlight overlay dismisses itself.
+      if (newStage === "demo-complete" && state.guidedDemoActive) {
+        updated.guidedDemoActive = false;
+      }
       return {
         ...updated,
         recurrence: recoveryStatus !== "met" && state.recurrence,
